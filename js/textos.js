@@ -1,0 +1,65 @@
+// CARRU Anúncios · Modelos de texto dos anúncios (grupo, lista, combo).
+// Arquivo comum (não é módulo): tudo aqui fica visível para os outros arquivos. A ordem de carga está no index.html.
+'use strict';
+
+// ---------- Modelos de texto ----------
+// normTxt e semRepetir ficam em regras.js (testados em testes.html)
+const { normTxt, semRepetir } = RG;
+function textoGrupo(c) {
+  const L = [];
+  L.push(`*${up(titulo(c))}*`);
+  if (c.versao) L.push(c.versao);
+  L.push('');
+  if (c.ano) L.push(`*ANO:* ${c.ano}`);
+  if (c.combustivel) L.push(`*COMBUSTÍVEL:* ${c.combustivel}`);
+  if (c.cor) L.push(`*COR:* ${c.cor}`);
+  if (c.cambio) L.push(`*CÂMBIO:* ${c.cambio}`);
+  if (c.km != null && c.km !== '') L.push(`*KM:* ${fmtN(c.km)}`);
+  L.push('');
+  const par = (c.textos && c.textos.paragrafo) || '';
+  const desc = par.trim() ? par.trim().split('\n') : [];
+  const cidade = String(c.cidade || '').trim();
+  if (cidade && !normTxt(desc.join(' ')).includes(normTxt(cidade))) desc.push(`Veículo em ${cidade}.`);
+  L.push(...semRepetir(desc));
+  L.push('');
+  if (c.fipe) L.push(`*FIPE*: ${fmtR(c.fipe)}`);
+  if (c.preco) L.push(`*PREÇO:* ${fmtR(c.preco)}` + ((c.reduzirRestante || 0) > 0 ? ' *(REDUZIU)*' : ''));
+  if (mostraMargem(c)) L.push(`*MARGEM:* ${fmtR(margem(c).valor)}`);
+  L.push('');
+  L.push(`_${S.cfg.aviso}_`);
+  return L.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+function blocoLista(c) {
+  const L = [`*${titulo(c)}*`];
+  if (c.versao) L.push(c.versao);
+  L.push([c.ano, c.km != null && c.km !== '' ? fmtN(c.km) + 'km' : ''].filter(Boolean).join(' - '));
+  for (const t of (c.tags || [])) L.push(t);
+  if (c.fipe) L.push(`Fipe: ${fmtN(c.fipe)}`);
+  if (c.preco) L.push(`Preço: ${fmtN(c.preco)}` + ((c.reduzirRestante || 0) > 0 ? ' *(REDUZIU)*' : ''));
+  if (mostraMargem(c)) { const mil = Math.floor(margem(c).valor / 1000); if (mil >= 1) L.push(`*Mais de ${mil} mil de margem!*`); }
+  return L.join('\n');
+}
+function textoLista(cars) {
+  const p = [`*${S.cfg.listaAbertura}*`, '', `*Lista atualizada de carros disponíveis: ${hoje()}*`, '', `*${S.cfg.listaChamada}*`, ''];
+  cars.forEach(c => { p.push(blocoLista(c)); p.push(''); });
+  p.push(`*${S.cfg.listaFecho}*`);
+  return p.join('\n');
+}
+function textoCombo(cars, tituloCombo, valor) {
+  const p = [`*COMBO ESPECIAL ${up(tituloCombo || '').trim()}. OPORTUNIDADE!*`.replace(' .', '.'), ''];
+  cars.forEach((c, i) => {
+    p.push(`*${i + 1}) ${up([titulo(c), c.versao].filter(Boolean).join(' '))}*`);
+    p.push([c.ano, c.cambio ? c.cambio.toLowerCase() : ''].filter(Boolean).join(', '));
+    if (c.km != null && c.km !== '') p.push(fmtN(c.km) + 'km');
+    if (c.fipe) p.push(`Fipe: ${fmtN(c.fipe)}`);
+    if (c.vendeLojaPor) p.push(`Vende na loja por ${fmtN(c.vendeLojaPor)}`);
+    const r = (c.textos && c.textos.resumoCurto) || '';
+    if (r) p.push(r);
+    p.push('');
+  });
+  if (S.cfg.comboFecho) { p.push(S.cfg.comboFecho); p.push(''); }
+  const v = parseNum(valor);
+  if (v) { p.push(`Valor do combo: ${fmtN(v)}`); p.push(''); }
+  p.push(`_${S.cfg.aviso}_`);
+  return p.join('\n');
+}

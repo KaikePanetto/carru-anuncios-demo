@@ -1,0 +1,12 @@
+{
+  "name": "CARRU Anúncios",
+  "short_name": "CARRU",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f0f8ff",
+  "theme_color": "#482b63",
+  "icons": [
+    { "src": "icone.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }
+  ]
+}

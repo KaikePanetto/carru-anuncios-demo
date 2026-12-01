@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>CARRU · Testes automáticos</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; color: #241433; background: #f0f8ff }
+  h1 { color: #472258; margin: 0 0 4px } .muted { color: #6b5a7a }
+  #resumo { font-weight: 800; font-size: 1.1rem; margin: 12px 0 }
+  .ok { color: #1f7a4d } .falha { color: #b3261e }
+  li { margin: 2px 0 } pre { white-space: pre-wrap; background: #fff; padding: 8px; border-radius: 6px }
+</style>
+</head>
+<body>
+<h1>Testes automáticos</h1>
+<div class="muted">Confere as regras de texto, movimentações, relatórios, planilha e PDF. Abra esta página depois de mudar o código: tudo deve ficar verde.</div>
+<div id="resumo">Rodando...</div>
+<ul id="lista"></ul>
+<script src="regras.js"></script>
+<script>
+(async () => {
+  const R = window.CARRU_REGRAS;
+  const lista = document.getElementById('lista'), res = [];
+  const fmtR = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  async function teste(nome, fn) {
+    try { const r = await fn(); res.push({ nome, ok: true, pulado: r === 'pulado' }); }
+    catch (e) { res.push({ nome, ok: false, erro: e && e.message || String(e) }); }
+  }
+  const igual = (a, b, msg) => { const A = JSON.stringify(a), B = JSON.stringify(b); if (A !== B) throw new Error((msg || '') + ` esperado ${B}, veio ${A}`); };
+  const verdade = (v, msg) => { if (!v) throw new Error(msg || 'esperado verdadeiro'); };
+  const carregar = src => new Promise((ok, erro) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => erro(new Error('não carregou ' + src)); document.head.append(s); });
+
+  // ---------- Textos ----------
+  await teste('Remove frase repetida em linhas diferentes', () => {
+    igual(R.semRepetir(['Pneus bons.', 'Veículo em Serra.', 'Veículo em Serra.']), ['Pneus bons.', 'Veículo em Serra.']);
+  });
+  await teste('Repetição com acento e maiúscula diferentes conta como igual', () => {
+    igual(R.semRepetir(['Pneus bons. veiculo em serra', 'Veículo em Serra.']), ['Pneus bons. veiculo em serra']);
+  });
+  await teste('Não corta números com ponto (9.000)', () => {
+    igual(R.semRepetir(['Investiu 9.000 reais. Motor novo.']), ['Investiu 9.000 reais. Motor novo.']);
+  });
+  await teste('Mantém linhas em branco (parágrafos)', () => {
+    igual(R.semRepetir(['A.', '', 'B.']), ['A.', '', 'B.']);
+  });
+
+  // ---------- Movimentações ----------
+  const carro = { _id: 'c1', marca: 'Peugeot', modelo: '408', versao: 'Allure', ano: '2014', km: 79000, estoque: 'repasse', fipe: 37900, preco: 29900, custo: 25000, criadoEm: '2026-10-01T12:00:00.000Z', status: 'disponivel' };
+  await teste('Venda calcula lucro, desconto e dias em estoque', () => {
+    const m = R.movimento('venda', carro, { valorVenda: 29000 }, '2026-10-21T12:00:00.000Z');
+    igual([m.valorVenda, m.lucro, m.descontoPedido, m.abaixoFipe, m.diasEmEstoque], [29000, 4000, 900, 8900, 20]);
+  });
+  await teste('Venda sem valor informado usa o preço pedido', () => {
+    igual(R.movimento('venda', carro, {}, '2026-10-21T12:00:00.000Z').valorVenda, 29900);
+  });
+  await teste('Venda sem custo não inventa lucro', () => {
+    igual(R.movimento('venda', Object.assign({}, carro, { custo: '' }), { valorVenda: 29000 }).lucro, null);
+  });
+  await teste('Remoção de carro já vendido é marcada (não conta como perda)', () => {
+    verdade(R.movimento('remocao', Object.assign({}, carro, { status: 'vendido' })).jaVendido);
+  });
+  await teste('Venda desfeita cancela a última venda do carro', () => {
+    const movs = [
+      R.movimento('venda', carro, {}, '2026-10-05T10:00:00.000Z'),
+      R.movimento('venda_desfeita', carro, {}, '2026-10-06T10:00:00.000Z'),
+      R.movimento('venda', carro, { valorVenda: 28000 }, '2026-10-10T10:00:00.000Z')
+    ];
+    const v = R.vendasEfetivas(movs);
+    igual([v.length, v[0].valorVenda], [1, 28000]);
+  });
+  await teste('Importação inicial cria entrada, venda e remoção sem duplicar', () => {
+    const cars = [carro, Object.assign({}, carro, { _id: 'c2', status: 'vendido', vendidoEm: '2026-10-15T10:00:00.000Z' }), Object.assign({}, carro, { _id: 'c3', deletadoEm: '2026-10-20T10:00:00.000Z' })];
+    const ini = R.movimentosIniciais(cars);
+    igual(ini.map(x => x.id), ['mig-entrada-c1', 'mig-entrada-c2', 'mig-venda-c2', 'mig-entrada-c3', 'mig-remocao-c3']);
+    igual(R.movimentosIniciais(cars, new Set(['c1', 'c2', 'c3'])).length, 0, 'carros já registrados:');
+  });
+
+  // ---------- Relatórios ----------
+  const movs = [
+    R.movimento('entrada', carro, {}, '2026-10-01T12:00:00.000Z'),
+    R.movimento('venda', carro, { valorVenda: 29000 }, '2026-10-21T12:00:00.000Z'),
+    R.movimento('entrada', Object.assign({}, carro, { _id: 'c2', estoque: 'loja', custo: '' }), {}, '2026-11-02T12:00:00.000Z'),
+    R.movimento('venda', Object.assign({}, carro, { _id: 'c2', estoque: 'loja', custo: '', criadoEm: '2026-11-02T12:00:00.000Z' }), { valorVenda: 50000 }, '2026-11-12T12:00:00.000Z'),
+    R.movimento('remocao', Object.assign({}, carro, { _id: 'c4' }), {}, '2026-11-15T12:00:00.000Z')
+  ];
+  await teste('Resumo do mês soma vendas, faturamento e separa Repasse/Loja', () => {
+    const r = R.resumo(movs, R.limitesMes('2026-11'));
+    igual([r.vendas, r.faturamento, r.lucro, r.entradas, r.removidos, r.porEstoque.loja.vendas, r.porEstoque.repasse.vendas], [1, 50000, null, 1, 1, 1, 0]);
+  });
+  await teste('Lucro e margem só com vendas que têm custo', () => {
+    const r = R.resumo(movs, R.limitesMes('2026-10'));
+    igual([r.lucro, r.vendasComCusto, Math.round(r.margemLucro * 10) / 10], [4000, 1, 13.8]);
+  });
+  await teste('Mês a mês tem 12 meses terminando no mês de referência', () => {
+    const m = R.porMes(movs, 12, new Date(2026, 10, 20));
+    igual([m.length, m[11].chave, m[11].faturamento, m[10].faturamento], [12, '2026-11', 50000, 29000]);
+  });
+  await teste('Semana vai de segunda a domingo', () => {
+    const s = R.limitesSemana(new Date(2026, 10, 26)); // quinta, 26/11/2026
+    igual([new Date(s.ini).getDay(), new Date(s.ini).getDate(), s.rotulo], [1, 23, 'Semana de 23/11 a 29/11/2026']);
+  });
+  await teste('Relatório mensal congelado compara com o mês anterior', () => {
+    const rel = R.criarRelatorio(movs, [carro], { tipo: 'mensal', chave: '2026-11', fmtR }, new Date(2026, 11, 1, 9));
+    igual([rel.rotulo, rel.atual.faturamento, rel.anterior.faturamento, rel.vendas.length], ['Relatório de novembro de 2026', 50000, 29000, 1]);
+    verdade(/alta de 72%/.test(rel.texto), 'texto deveria citar a alta de 72%: ' + rel.texto);
+  });
+  await teste('Relatório semanal pedido na hora', () => {
+    const rel = R.criarRelatorio(movs, [carro], { tipo: 'semanal', ini: new Date(2026, 10, 12).toISOString(), fmtR }, new Date(2026, 10, 28));
+    igual([rel.tipo, rel.atual.vendas, rel.atual.faturamento], ['semanal', 1, 50000]);
+  });
+  await teste('Estoque atual ignora vendidos e apagados e acha parados', () => {
+    const e = R.estoqueAtual([carro, Object.assign({}, carro, { _id: 'x', status: 'vendido' }), Object.assign({}, carro, { _id: 'y', deletadoEm: '2026-11-01' })], '2026-12-15T00:00:00.000Z');
+    igual([e.qtd, e.parados.length, e.valorPedido], [1, 1, 29900]);
+  });
+
+  // ---------- Função do servidor da planilha ao vivo (pega erro que impediria a Cloudflare de publicar) ----------
+  await teste('Planilha ao vivo: função do servidor carrega e gera HTML e CSV', async () => {
+    // no site publicado a pasta functions não é pública: o teste só roda na cópia local do app
+    const arq = await fetch('./functions/api/planilha.js', { cache: 'no-store' }).catch(() => null);
+    if (!arq || !/javascript/.test(arq.headers.get('content-type') || '')) return 'pulado';
+    const real = window.fetch, tok = 'a'.repeat(40);
+    window.fetch = async (url, opt) => String(url).includes('/rpc/planilha_dados')
+      ? new Response(JSON.stringify(JSON.parse(opt.body).t === tok ? { movimentos: movs, carros: [carro] } : null))
+      : real(url, opt);
+    try {
+      const { onRequestGet } = await import('./functions/api/planilha.js?v=' + Date.now());
+      const pede = async q => { const r = await onRequestGet({ request: new Request('https://x/api/planilha?' + q), env: {} }); return [r.status, await r.text()]; };
+      for (const aba of ['resumo', 'vendas', 'mensal', 'estoque', 'movimentacoes']) {
+        const [st, txt] = await pede(`t=${tok}&aba=${aba}`);
+        igual(st, 200, aba + ':'); verdade(txt.includes('<table'), aba + ' sem tabela');
+        const [st2, csv] = await pede(`t=${tok}&aba=${aba}&formato=csv`);
+        igual(st2, 200, aba + ' csv:'); verdade(csv.split('\r\n')[0].includes(';'), aba + ' csv sem cabeçalho');
+      }
+      igual((await pede(`t=${'b'.repeat(40)}&aba=vendas`))[0], 403, 'link errado:');
+    } finally { window.fetch = real; }
+  });
+
+  // ---------- Planilha e PDF (precisam de internet para as bibliotecas) ----------
+  await teste('Planilha Excel é gerada com as 6 abas', async () => {
+    await carregar('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js');
+    const rel = R.criarRelatorio(movs, [carro], { tipo: 'mensal', chave: '2026-11', fmtR }, new Date(2026, 11, 1));
+    const wb = R.gerarPlanilha(window.XLSX, { movs, cars: [carro], rel, fmtR, agora: new Date(2026, 11, 1) });
+    igual(wb.SheetNames, ['Resumo', 'Vendas do período', 'Mês a mês', 'Vendas', 'Estoque atual', 'Movimentações']);
+    const bytes = window.XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    verdade(bytes.byteLength > 5000, 'arquivo pequeno demais');
+  });
+  await teste('PDF do relatório é gerado', async () => {
+    await carregar('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js');
+    await carregar('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
+    const rel = R.criarRelatorio(movs, [carro], { tipo: 'mensal', chave: '2026-11', fmtR }, new Date(2026, 11, 1));
+    const doc = R.gerarPDF(window.jspdf.jsPDF, rel, fmtR);
+    const out = doc.output('arraybuffer');
+    verdade(out.byteLength > 3000, 'PDF pequeno demais');
+    window.__pdf = doc.output('datauristring');
+  });
+
+  const falhas = res.filter(r => !r.ok);
+  document.getElementById('resumo').innerHTML = falhas.length ? `<span class="falha">${falhas.length} de ${res.length} testes falharam</span>` : `<span class="ok">Todos os ${res.length} testes passaram</span>`;
+  lista.innerHTML = res.map(r => `<li class="${r.ok ? (r.pulado ? 'muted' : 'ok') : 'falha'}">${r.ok ? (r.pulado ? '–' : '✔') : '✘'} ${r.nome}${r.pulado ? ' (pulado: só roda na cópia local do app)' : ''}${r.ok ? '' : `<pre>${r.erro.replace(/</g, '&lt;')}</pre>`}</li>`).join('');
+  document.title = (falhas.length ? 'FALHOU ' : 'OK ') + document.title;
+  window.__resultado = res;
+})();
+</script>
+</body>
+</html>
