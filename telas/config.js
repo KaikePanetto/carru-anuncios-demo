@@ -22,8 +22,11 @@ function vConfig() {
         ...[['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(([v, l]) =>
           h('button', { type: 'button', 'aria-pressed': String(window.CARRU_TEMA.escolha() === v), onclick: () => { window.CARRU_TEMA.definir(v); render(); } }, l))),
       h('div', { class: 'muted small' }, 'Automático segue o tema do celular ou do computador. A escolha vale só para este aparelho. O botão de sol/lua no topo também troca o tema.')) : null,
+    secaoIA(),
     h('section', { class: 'card stack' }, h('h3', null, 'Margem'),
-      inp('margemMin', 'Margem mínima para sugerir (% abaixo da FIPE)', false, 'A margem só é sugerida quando o carro também está em estado ótimo ou bom.')),
+      h('div', { class: 'grid2' },
+        inp('margemMin', 'Margem mínima para sugerir (% abaixo da FIPE)', false, 'Com o carro em estado ótimo ou bom.'),
+        inp('margemAlta', 'Margem alta (%)', false, 'Acima disso a margem aparece mesmo com o carro em estado regular ou ruim.'))),
     secaoContas(f),
     h('section', { class: 'card stack' }, h('h3', null, 'Repasse'),
       inp('aviso', 'Aviso de repasse (em itálico no fim dos textos)', true),
@@ -48,6 +51,8 @@ function vConfig() {
       h('button', { class: 'btn primary', onclick: async () => {
         const m = parseNum(f.margemMin); if (m == null || m < 0 || m > 100) { toast('Margem mínima deve ser um número de 0 a 100'); return; }
         f.margemMin = m;
+        const ma = parseNum(f.margemAlta); if (ma == null || ma <= 0 || ma > 100) { toast('Margem alta deve ser um número de 1 a 100'); return; }
+        f.margemAlta = ma;
         const erroContas = validarContas(f.contas); if (erroContas) { toast(erroContas); return; }
         try { await S.db.doc('config/geral').set(f); toast('Configurações salvas'); } catch (e) { toast(dbErro(e)); }
       } }, 'Salvar configurações')) : null,
@@ -111,6 +116,23 @@ function validarContas(contas) {
   if (t > 100) return 'A divisão padrão das contas passou de 100%';
   contas.forEach(x => { x.nome = String(x.nome).trim(); x.pct = Math.max(0, Number(x.pct) || 0); });
   return null;
+}
+
+// IA: qual modelo respondeu por último neste aparelho e o estado das chaves no servidor (GET /api/ia)
+function secaoIA() {
+  let ult = null; try { ult = JSON.parse(localStorage.getItem('carru-ultima-ia') || 'null'); } catch {}
+  const estado = h('div', { class: 'small muted' }, 'Conferindo o servidor...');
+  fetch('/api/ia').then(r => r.json()).then(j => {
+    const cl = j.claude || {}, ge = j.gemini || {};
+    estado.textContent = `Principal: ${j.principal === 'claude' ? 'Claude Haiku 5.5' : 'Gemini'} · Claude: ${cl.chave === 'ok' ? 'chave ok' : cl.chave || '?'} · Gemini (reserva): ${ge.chave === 'ok' ? 'chave ok' : ge.chave || '?'}`;
+  }).catch(() => { estado.textContent = 'Não consegui conferir o servidor agora.'; });
+  const nomeModelo = m => /^claude/.test(m) ? 'Claude Haiku 5.5' : /^gemini/.test(m) ? 'Gemini (' + m + ')' : m || '?';
+  return h('section', { class: 'card stack' }, h('h3', null, 'IA'),
+    estado,
+    ult ? h('div', { class: 'notice ' + (ult.falhaClaude ? 'warn' : 'good') },
+      `Última resposta neste aparelho: ${nomeModelo(ult.modelo)}, em ${new Date(ult.em).toLocaleString('pt-BR')}.`,
+      ult.falhaClaude ? h('div', { class: 'small' }, 'O Claude falhou e o Gemini respondeu. Motivo: ' + ult.falhaClaude) : null)
+      : h('div', { class: 'small muted' }, 'Ainda não houve resposta da IA neste aparelho desde esta atualização.'));
 }
 
 // Registro da tela

@@ -5,6 +5,7 @@
 // ---------- Padrões (podem ser alterados em Configurações) ----------
 const DEFAULT_CFG = {
   margemMin: 15,
+  margemAlta: 20,                              // acima disso a margem aparece mesmo com o carro em estado regular ou ruim
   aviso: 'Este anúncio contempla um carro de REPASSE, vendido na condição que se encontra e sem garantia. Vendido para lojistas de carros ou investidores do mercado automotivo.',
   listaAbertura: 'ATENÇÃO! ‼️',
   listaChamada: 'CARROS PARA TODOS OS PERFIS, COM ÓTIMAS MARGENS!',
@@ -23,6 +24,7 @@ const ESTADOS = { otimo: 'Ótimo', bom: 'Bom', regular: 'Regular', ruim: 'Ruim' 
 const CAMBIOS = ['Automático', 'Mecânico', 'CVT', 'Automatizado'];
 const COMBUST = ['Flex', 'Gasolina', 'Diesel', 'Híbrido', 'Elétrico', 'Etanol'];
 const MAX_FOTOS = 20;
+const MAX_VIDEOS = 5, MAX_VIDEO_MB = 50;   // vídeos: pasta "videos" do Supabase (limite de 50 MB por arquivo no plano grátis)
 const TRASH_DAYS = 30;
 
 // ---------- Estado ----------
@@ -90,6 +92,7 @@ const hoje = () => new Date().toLocaleDateString('pt-BR');
 const nowISO = () => new Date().toISOString();
 const up = s => String(s || '').toLocaleUpperCase('pt-BR');
 const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || 'Carro sem nome';
+const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
 const blobUrl = id => (window.CARRU_FOTO_URL ? window.CARRU_FOTO_URL(id) : '/_blob/' + id);
 function toast(msg) {
   const t = h('div', { class: 'toast', role: 'status' }, msg);
@@ -158,9 +161,14 @@ function margem(c) {
   if (!f || !p) return null;
   return { valor: f - p, pct: (f - p) / f * 100 };
 }
+const bomEstado = c => c.estadoGeral === 'otimo' || c.estadoGeral === 'bom';
+const margemAlta = () => { const v = Number(S.cfg.margemAlta); return Number.isFinite(v) && v > 0 ? v : 20; };
+// Automático: margem acima do mínimo com carro em bom estado, ou margem alta (20%+) em qualquer estado
 function sugereMargem(c) {
   const m = margem(c);
-  return !!m && m.pct >= Number(S.cfg.margemMin) && (c.estadoGeral === 'otimo' || c.estadoGeral === 'bom');
+  if (!m || m.valor <= 0) return false;
+  if (m.pct > margemAlta()) return true;
+  return m.pct >= Number(S.cfg.margemMin) && bomEstado(c);
 }
 function mostraMargem(c) {
   if (c.estoque !== 'repasse') return false;
@@ -175,8 +183,9 @@ function motivoMargem(c) {
   if (!m) return 'Preencha FIPE e preço para calcular a margem.';
   const pct = m.pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
   if (m.valor <= 0) return `Preço acima da FIPE (${pct}%). Margem não aparece.`;
+  if (m.pct > margemAlta() && !bomEstado(c)) return `Margem de ${pct}%: acima de ${margemAlta()}%, aparece mesmo com o carro fora do melhor estado.`;
   if (m.pct < Number(S.cfg.margemMin)) return `Margem de ${pct}%, abaixo do mínimo de ${S.cfg.margemMin}%.`;
-  if (!(c.estadoGeral === 'otimo' || c.estadoGeral === 'bom')) return `Margem de ${pct}%, mas o estado não é ótimo ou bom.`;
+  if (!bomEstado(c)) return `Margem de ${pct}%, mas o estado não é ótimo ou bom (só aparece acima de ${margemAlta()}%).`;
   return `Margem de ${pct}%: acima do mínimo e carro em bom estado.`;
 }
 const ativo = c => !c.deletadoEm;

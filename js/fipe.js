@@ -87,3 +87,98 @@ function buscarFipe(c, aoEscolher) {
     } catch (e) { falha(e); }
   })();
 }
+
+// ---------- FIPE pela placa (função /api/placa: FIPE Placa paga ou FipeAPI grátis com poucas consultas) ----------
+// aoAplicar({ placa, fipe, marca, modelo, versao, ano, cor, combustivel }) — o formulário preenche só o que estiver vazio.
+const ERROS_PLACA = {
+  placa_invalida: 'Placa inválida. Use o formato ABC1234 ou ABC1D23.',
+  nao_encontrada: 'Não achei a FIPE desta placa. Confira a placa ou use "Buscar FIPE automática".',
+  sem_servico: 'A busca pela placa ainda não está ativada: falta cadastrar a chave do serviço na Cloudflare.',
+  limite: 'Acabaram as consultas por placa deste mês. Use "Buscar FIPE automática" (é grátis).'
+};
+async function consultarPlaca(placa) {
+  let r;
+  try {
+    const token = window.CARRU_TOKEN ? await window.CARRU_TOKEN() : '';
+    r = await fetch('/api/placa', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ placa }) });
+  } catch { throw new Error('Sem internet agora. Tente de novo.'); }
+  let j = null; try { j = await r.json(); } catch {}
+  if (r.ok && j && j.ok) return j;
+  const code = r.status === 429 ? 'limite' : (j && j.error) || '';
+  if (r.status === 401) throw new Error('Sua sessão expirou. Saia e entre de novo.');
+  throw new Error(ERROS_PLACA[code] || 'Não consegui consultar a placa agora. Tente de novo ou use "Buscar FIPE automática".');
+}
+// A placa só identifica o carro (código FIPE + ano). O valor vem da tabela FIPE oficial do mês, pelo código
+// (grátis, mesma API da "Buscar FIPE automática"); o valor da consulta por placa pode estar desatualizado.
+function escolherAnoFipe(anos, ano, combustivel) {
+  const alvo = (String(ano || '').match(/\d{4}/g) || []).pop();
+  if (!alvo) return null;
+  const doAno = (anos || []).filter(a => nome(a).startsWith(alvo));
+  if (!doAno.length) return null;
+  const comb = norm(combustivel);
+  return doAno.find(a => comb && norm(nome(a)).includes(comb.split(' ')[0])) || doAno[0];
+}
+async function valorOficialPeloCodigo(o) {
+  if (!o.codigoFipe) return o;
+  try {
+    const anos = await fipeGet(`cars/${o.codigoFipe}/years`);
+    const a = escolherAnoFipe(anos, o.ano, o.combustivel);
+    if (!a) return Object.assign({}, o, { conferido: false });
+    const v = await fipeGet(`cars/${o.codigoFipe}/years/${cod(a)}`);
+    const valor = parseNum(v.price || v.Valor);
+    if (!valor) return Object.assign({}, o, { conferido: false });
+    return Object.assign({}, o, { valorPlaca: o.valor, valor, referencia: v.referenceMonth || v.MesReferencia || o.referencia, anoFipe: nome(a), marca: v.brand || '', conferido: true });
+  } catch { return Object.assign({}, o, { conferido: false }); }
+}
+function buscarPelaPlaca(c, aoAplicar) {
+  const st = { placa: RG.formatarPlaca(c.placa || ''), busy: false, msg: null, res: null, escolha: 0 };
+  const box = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'FIPE pela placa', style: 'max-width:520px' });
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } }, box);
+  document.body.append(ov);
+  const buscar = async () => {
+    if (!RG.placaValida(st.placa)) { st.msg = { t: 'bad', m: ERROS_PLACA.placa_invalida }; desenhar(); return; }
+    st.busy = true; st.msg = { t: 'info', m: 'Consultando a placa...' }; st.res = null; desenhar();
+    try {
+      const r = await consultarPlaca(RG.normalizarPlaca(st.placa));
+      st.msg = { t: 'info', m: 'Conferindo o valor na tabela FIPE oficial do mês...' }; desenhar();
+      r.opcoes = await Promise.all((r.opcoes || []).map(valorOficialPeloCodigo));
+      if (!r.marca) r.marca = (r.opcoes.find(o => o.marca) || {}).marca || '';
+      st.res = r; st.escolha = 0; st.msg = null;
+    }
+    catch (e) { st.msg = { t: 'bad', m: e.message }; }
+    st.busy = false; desenhar();
+    const b = box.querySelector('.btn.primary'); if (b && !b.disabled) b.focus();
+  };
+  function desenhar() {
+    const r = st.res, ops = (r && r.opcoes) || [];
+    fill(box,
+      h('h2', null, 'FIPE pela placa'),
+      h('form', { class: 'copyrow', onsubmit: e => { e.preventDefault(); buscar(); } },
+        h('div', { class: 'field' }, h('label', { for: 'placa-in' }, 'Placa'),
+          h('input', { id: 'placa-in', type: 'text', value: st.placa, placeholder: 'ABC1D23', autocomplete: 'off', autocapitalize: 'characters', maxlength: 8, style: 'text-transform:uppercase;letter-spacing:.08em',
+            oninput: e => { st.placa = e.target.value; } })),
+        h('button', { class: 'btn', type: 'submit', disabled: st.busy ? true : null }, st.busy ? 'Buscando...' : 'Buscar')),
+      r ? h('div', { class: 'stack', style: 'gap:8px' },
+        h('div', { class: 'small muted' }, [r.marca, r.modelo, r.ano, r.cor, r.combustivel].filter(Boolean).join(' · ') + ' · fonte: ' + r.fonte + (r.consultasRestantes != null ? ` · ${r.consultasRestantes} consultas por placa restantes no mês` : '')),
+        ops.length > 1 ? h('div', { class: 'small' }, 'A placa bate com mais de uma versão na FIPE. Escolha a certa:') : null,
+        ...ops.map((o, i) => h('label', { class: 'check' },
+          h('input', { type: 'radio', name: 'placa-op', checked: i === st.escolha ? true : null, onchange: () => { st.escolha = i; } }),
+          h('span', null, h('b', null, fmtR(o.valor)), ' · ', o.modelo, ' · ', o.anoFipe || o.ano || '',
+            h('div', { class: 'muted small' },
+              o.conferido ? `Tabela FIPE de ${o.referencia} · código ${o.codigoFipe}` + (o.valorPlaca && Math.abs(o.valorPlaca - o.valor) >= 1 ? ` (a consulta da placa dizia ${fmtR(o.valorPlaca)})` : '')
+                : `Não consegui conferir na tabela oficial: valor da consulta da placa${o.codigoFipe ? ' · código ' + o.codigoFipe : ''}. Confira no site oficial.`,
+              o.confianca ? ' · confiança ' + o.confianca : ''))))) : null,
+      st.msg ? h('div', { class: 'notice ' + st.msg.t, role: 'status' }, st.msg.m) : null,
+      h('div', { class: 'muted small' }, 'A placa identifica o carro; o valor vem da tabela FIPE oficial do mês. A placa fica guardada só no app (não vai para anúncios nem para a IA). ',
+        h('a', { href: 'https://veiculos.fipe.org.br/', target: '_blank', rel: 'noopener' }, 'Conferir no site oficial ↗')),
+      h('div', { class: 'actions end' },
+        h('button', { class: 'btn', onclick: () => ov.remove() }, 'Cancelar'),
+        h('button', { class: 'btn primary', disabled: ops.length ? null : true, onclick: () => {
+          const o = ops[st.escolha] || ops[0]; const mv = RG.separarModeloFipe(o.modelo || r.modelo);
+          aoAplicar({ placa: RG.normalizarPlaca(st.placa), fipe: o.valor, marca: o.marca || r.marca, modelo: mv.modelo, versao: mv.versao, ano: o.ano || r.ano, cor: r.cor, combustivel: o.combustivel || r.combustivel });
+          ov.remove(); toast('FIPE preenchida pela placa');
+        } }, 'Usar este valor')));
+  }
+  desenhar();
+  const inp = box.querySelector('#placa-in'); if (inp) inp.focus();
+}

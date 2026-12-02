@@ -34,7 +34,8 @@ function textoGrupo(c) {
 function blocoLista(c) {
   const L = [`*${titulo(c)}*`];
   if (c.versao) L.push(c.versao);
-  L.push([c.ano, c.km != null && c.km !== '' ? fmtN(c.km) + 'km' : ''].filter(Boolean).join(' - '));
+  // Separador com hífen que não quebra (U+2011): parece o mesmo "-", mas o WhatsApp não junta "2025 - 48.000" num número de telefone (link)
+  L.push([c.ano, c.km != null && c.km !== '' ? fmtN(c.km) + 'km' : ''].filter(Boolean).join(' \u2011 '));
   for (const t of (c.tags || [])) L.push(t);
   if (c.fipe) L.push(`Fipe: ${fmtN(c.fipe)}`);
   if (c.preco) L.push(`Preço: ${fmtN(c.preco)}` + ((c.reduzirRestante || 0) > 0 ? ' *(REDUZIU)*' : ''));

@@ -7,13 +7,18 @@ const ESTILO_GRUPO = `Exemplos reais do tom (não copie, só o estilo):
 "Pensa num carro novo: é esse. Sem detalhes. Extremamente bem conservado, com revisões em dia."
 "Estrutura muito boa, bem conservada. Alguns pequenos detalhes externos do uso cotidiano. Bancos de couro com desgastes. Pneus em bom estado. Uma das lanternas com desgaste. Carro aparentemente muito bom."`;
 
+// Português impecável em tudo o que a IA escreve (e o app ainda passa RG.corrigirPortugues() na resposta)
+const REGRA_PORTUGUES = `PORTUGUÊS (obrigatório): escreva em português do Brasil impecável, com TODOS os acentos, cedilhas e a ortografia corretos (ex.: não, também, único, ótimo, revisões, câmbio, automático, elétrico, veículo, família, procedência, condição, possível).
+Mesmo que a descrição do vendedor venha sem acento, abreviada ou com erros de digitação, o texto que você devolve deve sair corrigido. Nomes de marca e modelo ficam como são (ex.: "T-Cross", "HB20").
+Antes de responder, releia cada frase e corrija qualquer palavra sem acento ou escrita errada.`;
 function regrasParagrafo() {
   return `Regras do parágrafo de estado (campo "paragrafo"):
 - Português do Brasil, tom direto de quem vende carro para lojistas no WhatsApp. 2 a 6 frases curtas.
 - Use SOMENTE os fatos informados. Não invente qualidades, não esconda problemas, não mude números.
 - Junte pontos fortes e problemas de forma natural. Varie o vocabulário e a ordem das frases; evite frases feitas repetidas.
 - Não cite cidade, preço, FIPE, ano ou km (o modelo do anúncio já mostra). Sem emojis, sem asteriscos.
-${ESTILO_GRUPO}`;
+${ESTILO_GRUPO}
+${REGRA_PORTUGUES}`;
 }
 /* Privacidade: FIPE, preço, valor de loja e do combo nunca vão para a IA.
    Antes de enviar, o app troca cada valor em dinheiro por um marcador [V1], [V2]...
@@ -48,24 +53,31 @@ function comPreco(t, c) {
 }
 const INSTR_MARCADOR = 'Na descrição, cada valor em dinheiro foi trocado por um marcador no formato [Vn], em que n é um número. Para "fipe", "preco", "vendeLojaPor" e "valor", copie EXATAMENTE o marcador que aparece logo depois da palavra correspondente na descrição (FIPE, quero/preço, loja por, valor do combo), ou use null se não houver. Nunca invente números de dinheiro.';
 
-async function iaPreencher(descricao, estoque) {
+async function iaPreencher(descricao, estoque, imagens = []) {
   const { texto, mapa } = mascarar(descricao);
+  const comImagens = imagens.length > 0;
   const prompt = `Você extrai dados de um carro a partir da descrição que um revendedor ditou ou digitou, para a revenda CARRU.
 Estoque: ${estoque === 'loja' ? 'LOJA (venda ao cliente final)' : 'REPASSE (venda a lojistas)'}.
-
-Descrição:
-"""${texto}"""
+${comImagens ? `
+O vendedor também mandou ${imagens.length === 1 ? '1 imagem' : imagens.length + ' imagens'} (prints de anúncio, conversa, ficha, painel, documento...). Leia com atenção todo o texto e o que dá para ver nelas e use como descrição do carro, junto com o texto abaixo (se houver).
+- Valores em dinheiro que aparecerem nas imagens (preço, FIPE, parcelas): NÃO use. Deixe "fipe", "preco" e "vendeLojaPor" como null, a não ser que o marcador [Vn] esteja no texto digitado.
+- Não copie nomes de pessoas, telefones, placas nem endereços que aparecerem nas imagens.
+- "descricaoLida": escreva, em português, um texto corrido com TODOS os fatos do carro que você leu nas imagens (modelo, versão, ano, km, cor, câmbio, opcionais, estado, procedência, revisões, detalhes e problemas), sem valores em dinheiro, sem nomes, telefones ou placas. Esse texto vira a descrição do carro no app.
+` : ''}
+Descrição digitada:
+"""${texto || '(vazia: use só as imagens)'}"""
 
 Responda APENAS com um objeto JSON com estas chaves (use null quando a descrição não disser):
-{"marca": string, "modelo": string, "versao": string (ex.: "XEI 2.0 aut."), "ano": string (ex.: "2019" ou "2010/11"), "km": número inteiro em km, "combustivel": um de ${JSON.stringify(COMBUST)}, "cambio": um de ${JSON.stringify(CAMBIOS)}, "cor": string, "cidade": string, "estadoGeral": "otimo"|"bom"|"regular"|"ruim", "pontosFortes": [strings curtas], "problemas": [strings curtas], "fipe": marcador ou null, "preco": marcador ou null, "vendeLojaPor": marcador ou null, "tags": [strings, só se ditas, ex.: "Pequena monta", "Showroom"], "paragrafo": string, "resumoCurto": string}
+{${comImagens ? '"descricaoLida": string, ' : ''}"marca": string, "modelo": string, "versao": string (ex.: "XEI 2.0 aut."), "ano": string (ex.: "2019" ou "2010/11"), "km": número inteiro em km, "combustivel": um de ${JSON.stringify(COMBUST)}, "cambio": um de ${JSON.stringify(CAMBIOS)}, "cor": string, "cidade": string, "estadoGeral": "otimo"|"bom"|"regular"|"ruim", "pontosFortes": [strings curtas], "problemas": [strings curtas], "fipe": marcador ou null, "preco": marcador ou null, "vendeLojaPor": marcador ou null, "tags": [strings, só se ditas, ex.: "Pequena monta", "Showroom"], "paragrafo": string, "resumoCurto": string}
 
 ${INSTR_MARCADOR}
 Quilometragem: "80 mil km" = 80000; "oitenta mil quilômetros" = 80000. Marca com inicial maiúscula (ex.: "Toyota", "Volks" se ele falar assim).
 estadoGeral: deduza da descrição; se não houver base, null.
 resumoCurto: 1 frase curta para combo (ex.: "Carro pronto, sem detalhe para fazer."), só com fatos ditos, sem valores.
 ${regrasParagrafo()}`;
-  const r = (await S.sample.json(prompt, { cache: false })) || {};
-  for (const k of ['fipe', 'preco', 'vendeLojaPor']) r[k] = desmascarar(r[k], mapa);
+  const r = RG.corrigirCamposIA((await S.sample.json(prompt, { cache: false, imagens })) || {}, ['descricaoLida', 'paragrafo', 'resumoCurto', 'pontosFortes', 'problemas', 'tags', 'cor']);
+  // Dinheiro só vale se veio do texto digitado (marcador [Vn]); número lido na imagem é ignorado
+  for (const k of ['fipe', 'preco', 'vendeLojaPor']) r[k] = comImagens ? (/\[V\d+\]/.test(String(r[k] || '')) ? desmascarar(r[k], mapa) : null) : desmascarar(r[k], mapa);
   return r;
 }
 async function iaParagrafo(c) {
@@ -80,7 +92,7 @@ Parágrafo atual (escreva diferente dele): """${(c.textos && c.textos.paragrafo)
 ${regrasParagrafo()}
 
 Responda APENAS com JSON: {"paragrafo": string, "resumoCurto": string}`;
-  return S.sample.json(prompt, { cache: false });
+  return RG.corrigirCamposIA((await S.sample.json(prompt, { cache: false })) || {}, ['paragrafo', 'resumoCurto']);
 }
 // Texto de venda para o cliente final (catálogo do WhatsApp; o Instagram usa o mesmo texto).
 // O estilo vem dos modelos reais da loja (Configurações → Modelos de texto da loja; padrão em js/modelos-texto.js).
@@ -111,6 +123,7 @@ FATOS E HONESTIDADE
 - Valores em dinheiro: NUNCA escreva números de preço ou Fipe. Use exatamente {{PRECO}} onde vai o preço${c.fipe ? ' e {{FIPE}} onde vai a Fipe' : ''}. ${promo}${abaixoFipe ? ' O preço está abaixo da Fipe (pode dizer "abaixo da Fipe").' : ''}
 - Contato sempre: ${S.cfg.telefone} (${S.cfg.vendedor}). Loja: ${S.cfg.lojaRodape} Assinatura: "${S.cfg.assinatura}".
 - Nunca mencione margem.
+${REGRA_PORTUGUES}
 
 DADOS DESTE CARRO
 - ${titulo(c)} ${c.versao || ''}, ano ${c.ano || '?'}, ${c.km ? fmtN(c.km) + ' km' : 'km não informado'}
@@ -125,7 +138,7 @@ SAÍDA
 - "nome": nome do produto com até 60 caracteres, ex.: "VW Nivus Comfortline 200 TSI 2021".
 
 Responda APENAS com JSON: {"nome": string, "descricao": string, "instagram": string}`;
-  const r = (await S.sample.json(prompt, { cache: false })) || {};
+  const r = RG.corrigirCamposIA((await S.sample.json(prompt, { cache: false })) || {}, ['descricao', 'instagram', 'nome']);
   // Instagram = mesmo texto do catálogo; versão reduzida só quando o catálogo passa do limite do Instagram
   const desc = String(r.descricao || '');
   const cabe = comPreco(desc, c).length <= LIMITE_INSTAGRAM;
@@ -138,6 +151,8 @@ function iaErro(e) {
   if (code === 'not_granted' || code === 'sampling_disabled') return 'A IA não está configurada no servidor (chave do Gemini). Preencha os campos à mão; os textos fixos continuam funcionando.';
   if (code === 'rate_limited') return 'A IA atingiu o limite gratuito por agora. Espere alguns minutos (ou até amanhã) e tente de novo; enquanto isso, preencha à mão.';
   if (code === 'invalid_json') return 'A IA respondeu num formato inesperado. Tente de novo.';
+  if (code === 'busy') return 'A IA está sobrecarregada agora (muita gente usando ao mesmo tempo). O app já tentou o Claude, os modelos de reserva do Gemini e tentou de novo sozinho. Espere 1 ou 2 minutos e toque de novo; enquanto isso, dá para preencher à mão.';
+  if (code === 'too_large') return 'As imagens ficaram grandes demais para a IA. Mande menos prints ou prints menores.';
   if (code === 'cancelled') return 'Cancelado.';
   if (code === 'session_expired') return 'Sua sessão expirou. Vá em Configurações → Sair da conta e entre de novo.';
   if (code === 'empty_completion') return 'A IA respondeu em branco. Tente de novo.';

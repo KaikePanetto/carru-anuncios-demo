@@ -82,6 +82,8 @@
 
   // Fotos: na demonstração, guardadas como imagem embutida no navegador
   const fotos = {};
+  const videosDemo = {};
+  window.CARRU_VIDEO_URL = id => videosDemo[id] || '';
   window.CARRU_FOTO_URL = id => fotos[id] || docs['fotos/' + id]?.url || '';
   const assets = {
     async upload(blob) {
@@ -90,6 +92,9 @@
       return { id, url, sizeBytes: blob.size, contentType: 'image/jpeg' };
     },
     async delete(id) { delete fotos[id]; delete docs['fotos/' + id]; salvar(); return { deleted: true }; },
+    // Na demonstração o vídeo fica só na memória (some ao recarregar a página)
+    async uploadVideo(blob) { const id = novoId() + '.mp4'; videosDemo[id] = URL.createObjectURL(blob); return { id, url: videosDemo[id] }; },
+    async deleteVideo(id) { delete videosDemo[id]; return { deleted: true }; },
     async list() { return { assets: [], usage: {} }; }
   };
 

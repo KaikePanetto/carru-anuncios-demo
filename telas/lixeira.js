@@ -9,6 +9,7 @@ function vLixeira() {
   const vencidos = list.filter(c => dias(c) >= TRASH_DAYS);
   const apagarDeVez = async (c) => {
     for (const fid of (c.fotos || [])) { try { await S.assets?.delete(fid); } catch {} }
+    for (const vid of (c.videos || [])) { try { await S.assets?.deleteVideo?.(vid); } catch {} }
     await colCarros().doc(c._id).delete();
   };
   return h('div', { class: 'stack' },

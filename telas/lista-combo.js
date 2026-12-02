@@ -33,6 +33,14 @@ function seletor(state, onChange, opts = {}) {
           h('button', { 'aria-label': 'Descer', disabled: i === state.ids.length - 1 ? true : null, onclick: () => { [state.ids[i + 1], state.ids[i]] = [state.ids[i], state.ids[i + 1]]; onChange(); } }, '▼')));
     })));
 }
+// Depois de copiar a lista: registra no histórico de cada carro e desconta a etiqueta (REDUZIU)
+async function registrarLista(cars) {
+  for (const c of cars) {
+    const patch = { historico: comHistorico(c, `Incluído na lista de disponíveis de ${hoje()}` + ((c.reduzirRestante || 0) > 0 ? ' com (REDUZIU)' : '')) };
+    if ((c.reduzirRestante || 0) > 0) patch.reduzirRestante = c.reduzirRestante - 1;
+    try { await atualizar(c._id, patch); } catch {}
+  }
+}
 function vLista() {
   const st = S.lista;
   const right = h('div', { class: 'card stack', style: 'position:sticky;top:80px' });
@@ -43,14 +51,12 @@ function vLista() {
     const txt = cars.length ? textoLista(cars) : '';
     fill(right,
       h('h3', null, `Prévia (${cars.length} ${cars.length === 1 ? 'carro' : 'carros'})`),
-      cars.length ? bubble(txt) : h('div', { class: 'muted' }, 'Marque os carros para montar a lista.'),
+      // Tocar no texto copia, igual ao botão (e conta para a etiqueta (REDUZIU))
+      cars.length ? bubble(txt, 'Lista', () => registrarLista(cars)) : h('div', { class: 'muted' }, 'Marque os carros para montar a lista.'),
+      cars.length ? h('div', { class: 'muted small' }, 'Toque no texto para copiar.') : null,
       h('button', { class: 'btn primary block', disabled: cars.length ? null : true, onclick: async () => {
         await copyText(txt, 'Lista');
-        for (const c of cars) {
-          const patch = { historico: comHistorico(c, `Incluído na lista de disponíveis de ${hoje()}` + ((c.reduzirRestante || 0) > 0 ? ' com (REDUZIU)' : '')) };
-          if ((c.reduzirRestante || 0) > 0) patch.reduzirRestante = c.reduzirRestante - 1;
-          try { await atualizar(c._id, patch); } catch {}
-        }
+        registrarLista(cars);
       } }, 'Copiar lista'),
       h('div', { class: 'muted small' }, 'A etiqueta (REDUZIU) sai sozinha depois de aparecer em 2 listas copiadas.'));
   };
@@ -72,13 +78,18 @@ function vCombo() {
       h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { for: 'combo-titulo' }, 'Título do combo'), tituloIn), h('div', { class: 'field' }, h('label', { for: 'combo-valor' }, 'Valor do combo (R$)'), valorIn)),
       cars.length ? h('div', { class: 'muted small' }, `Referência: soma dos preços ${fmtN(soma)} · soma das FIPEs ${fmtN(somaF)}`) : null,
       h('h3', null, `Prévia (${cars.length} ${cars.length === 1 ? 'carro' : 'carros'})`),
-      cars.length < 2 ? h('div', { class: 'muted' }, 'Marque pelo menos 2 carros para montar o combo.') : bubble(txt),
+      cars.length < 2 ? h('div', { class: 'muted' }, 'Marque pelo menos 2 carros para montar o combo.') : parseNum(st.valor) ? bubble(txt, 'Combo', () => registrarCombo()) : bubble(txt),
+      cars.length >= 2 && parseNum(st.valor) ? h('div', { class: 'muted small' }, 'Toque no texto para copiar.') : null,
       cars.length >= 2 && !parseNum(st.valor) ? h('div', { class: 'notice warn' }, 'Informe o valor do combo.') : null,
       h('button', { class: 'btn primary block', disabled: cars.length >= 2 && parseNum(st.valor) ? null : true, onclick: async () => {
         await copyText(txt, 'Combo');
-        await salvarCombo(st, cars);
-        for (const c of cars) { try { await atualizar(c._id, { historico: comHistorico(c, `Incluído no combo "${st.titulo}" por ${fmtN(parseNum(st.valor))} (${hoje()})`) }); } catch {} }
+        registrarCombo();
       } }, 'Copiar combo'));
+    // Depois de copiar o combo (botão ou toque no texto): salva o combo e registra no histórico dos carros
+    async function registrarCombo() {
+      await salvarCombo(st, cars);
+      for (const c of cars) { try { await atualizar(c._id, { historico: comHistorico(c, `Incluído no combo "${st.titulo}" por ${fmtN(parseNum(st.valor))} (${hoje()})`) }); } catch {} }
+    }
     if (focused === tituloIn || focused === valorIn) { focused.focus(); try { focused.setSelectionRange(caret, caret); } catch {} }
   };
   const refresh = () => { fill(left, h('h3', { style: 'margin-bottom:8px' }, 'Carros do combo'), seletor(st, refresh, { selectAll: false, combo: true })); refreshPreview(); };
@@ -133,12 +144,12 @@ function combosSalvos() {
               const parteCom = venda.comissao == null ? null : ultimo ? restoCom : Math.round(venda.comissao * peso(c));
               resto -= parte; if (parteCom != null) restoCom -= parteCom;
               const destCarro = parteCom == null ? [] : RG.escalarDestinos(venda.destinos, parteCom);   // mesma divisão entre contas, na parte deste carro
-              const patch = Object.assign({ status: 'vendido', vendidoEm: nowISO(), valorVenda: parte, comissaoRecebida: parteCom,
+              const patch = Object.assign({ status: 'vendido', vendidoEm: nowISO(), valorVenda: parte, comissaoRecebida: parteCom, compradorId: venda.compradorId || null, comprador: venda.comprador || null,
                 historico: comHistorico(c, `Vendido no combo "${cb.titulo}" (combo por ${fmtN(venda.valorVenda)}, parte deste carro ${fmtN(parte)}` + (parteCom != null ? `, comissão ${fmtN(parteCom)}` : '') + ')') }, destinosNoCarro({ destinos: destCarro }));
               await atualizar(c._id, patch);
               registrarMov('venda', Object.assign({}, c, patch), { valorVenda: parte, comissao: parteCom, combo: cb.titulo || 'Combo', destinos: destCarro });
             }
-            await S.db.collection('combos').doc(cb._id).update({ status: 'vendido', vendidoEm: nowISO(), valorVendido: venda.valorVenda, comissaoRecebida: venda.comissao, comissaoDestinos: venda.destinos || [] });
+            await S.db.collection('combos').doc(cb._id).update({ status: 'vendido', vendidoEm: nowISO(), valorVendido: venda.valorVenda, comissaoRecebida: venda.comissao, comissaoDestinos: venda.destinos || [], compradorId: venda.compradorId || null, comprador: venda.comprador ? venda.comprador.nome : '' });
             if (S.combo.docId === cb._id) S.combo = novoComboState();
             toast('Combo marcado como vendido');
           } catch (e) { toast(dbErro(e)); }
@@ -168,7 +179,10 @@ Use null para o que não foi dito. resumoCurto: 1 frase para o combo, só com fa
 ${regrasParagrafo()}`;
   const r = (await S.sample.json(prompt, { cache: false })) || {};
   r.valor = desmascarar(r.valor, mapa);
-  if (Array.isArray(r.carros)) for (const x of r.carros) if (x) for (const k of ['fipe', 'preco', 'vendeLojaPor']) x[k] = desmascarar(x[k], mapa);
+  if (Array.isArray(r.carros)) for (const x of r.carros) if (x) {
+    for (const k of ['fipe', 'preco', 'vendeLojaPor']) x[k] = desmascarar(x[k], mapa);
+    RG.corrigirCamposIA(x, ['paragrafo', 'resumoCurto', 'pontosFortes', 'problemas', 'cor']);
+  }
   return r;
 }
 function comboNovoBox() {

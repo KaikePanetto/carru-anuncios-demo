@@ -160,6 +160,23 @@
     const rel = R.criarRelatorio(ms, [carro], { tipo: 'mensal', chave: '2026-11', fmtR }, new Date(2026, 11, 1));
     igual(rel.vendas.filter(v => v.proprietario).length, 3, 'relatório salvo guarda o proprietário');
   });
+  await teste('Comprador na venda: mesmo cadastro, pode ser proprietário de outro carro', () => {
+    const c1 = Object.assign({}, carro, { _id: 'k1', proprietarioId: 'd1', proprietario: { tipo: 'PJ', nome: 'Auto Center' }, compradorId: 'd2', comprador: { tipo: 'PF', nome: 'João', telefone: '(27) 99999-0000' } });
+    const c2 = Object.assign({}, carro, { _id: 'k2', proprietarioId: 'd2', proprietario: { tipo: 'PF', nome: 'João' }, compradorId: 'd1', comprador: { tipo: 'PJ', nome: 'Auto Center' } });
+    const ms = [
+      R.movimento('venda', c1, { valorVenda: 30000, comissao: 1500 }, '2026-11-02T10:00:00.000Z'),
+      R.movimento('venda', c2, { valorVenda: 20000, comissao: 1000 }, '2026-11-05T10:00:00.000Z'),
+      R.movimento('venda', carro, { valorVenda: 10000 }, '2026-11-07T10:00:00.000Z'),
+      R.movimento('entrada', c1, {}, '2026-11-01T10:00:00.000Z')
+    ];
+    igual([ms[0].compradorId, ms[0].comprador, ms[0].compradorTipo, ms[0].proprietario], ['d2', 'João', 'PF', 'Auto Center'], 'venda guarda comprador e proprietário:');
+    verdade(!('telefone' in ms[0]) && !JSON.stringify(ms[0]).includes('99999'), 'telefone do comprador não vai para a venda');
+    verdade(!('comprador' in ms[3]), 'entrada não tem comprador');
+    const r = R.resumo(ms, R.periodo('tudo'));
+    igual(r.porComprador.map(x => [x.id, x.nome, x.vendas, x.faturamento]), [['d2', 'João', 1, 30000], ['d1', 'Auto Center', 1, 20000]], 'por comprador:');
+    igual(r.porProprietario.map(x => [x.id, x.vendas]), [['d1', 1], ['d2', 1]], 'os mesmos também aparecem como proprietários:');
+    igual(r.semComprador.vendas, 1);
+  });
   await teste('Descrição que já é anúncio pronto vira o texto do catálogo', () => {
     const pronto = '*VW NIVUS COMFORTLINE 200 TSI 2021*\n\nCarro impecável, com procedência comprovada.\n\n- Único dono\n- Revisões na concessionária\n- Manual e chave reserva\n\nEspecificações:\nMotor 1.0 turbo, câmbio automático, 44.500 km.\n\nPor apenas R$ 91.990 (Fipe 98.500). Agende seu test drive no Shopping Mestre Álvaro!\nContato: (27) 99999-8888';
     verdade(R.pareceTextoPronto(pronto), 'anúncio completo');
@@ -170,6 +187,24 @@
     verdade(m.includes('44.500 km'), 'km não muda');
     igual(R.marcarValores('Por 91.990,00 ou 91.990', 91990), 'Por 91.990,00 ou {{PRECO}}', 'formato diferente fica como veio');
     igual(R.marcarValores('De 95.990 por 91.990', 91990, null, 95990), 'De 95.990 por 91.990', 'promoção não mexe');
+  });
+  await teste('Português: corrige acentos que a IA esqueceu sem estragar o resto', () => {
+    igual(R.corrigirPortugues('Carro unico dono, nao tem detalhes, revisoes em dia e cambio automatico.'), 'Carro único dono, não tem detalhes, revisões em dia e câmbio automático.');
+    igual(R.corrigirPortugues('Otima opcao para a familia: direcao eletrica e seguranca.'), 'Ótima opção para a família: direção elétrica e segurança.');
+    igual(R.corrigirPortugues('Servico de pecas com seguranca, espaco e confianca; preco justo.'), 'Serviço de peças com segurança, espaço e confiança; preço justo.', 'cedilha');
+    igual(R.corrigirPortugues('NAO PERCA! Procedencia comprovada, impecavel e confortavel.'), 'NÃO PERCA! Procedência comprovada, impecável e confortável.');
+    igual(R.corrigirPortugues('Por apenas {{PRECO}} (Fipe {{FIPE}}), valor [V1]. Veja www.carru.com.br/estoque e #carru'), 'Por apenas {{PRECO}} (Fipe {{FIPE}}), valor [V1]. Veja www.carru.com.br/estoque e #carru', 'marcadores e links');
+    igual(R.corrigirPortugues('Já está ótimo, é só vir. Esta é a versão T-Cross HB20.'), 'Já está ótimo, é só vir. Esta é a versão T-Cross HB20.', 'texto certo não muda');
+    igual(R.corrigirPortugues('O preço está no país e ele pratica esporte.'), 'O preço está no país e ele pratica esporte.', 'palavras ambíguas ficam como estão');
+    const r = R.corrigirCamposIA({ paragrafo: 'Carro sem detalhes, ja revisado.', pontosFortes: ['unico dono', 'manual'], km: 50000 }, ['paragrafo', 'pontosFortes', 'km']);
+    igual([r.paragrafo, r.pontosFortes, r.km], ['Carro sem detalhes, já revisado.', ['único dono', 'manual'], 50000]);
+  });
+  await teste('Placa: valida, formata e separa o modelo da FIPE', () => {
+    verdade(R.placaValida('abc-1234') && R.placaValida('ABC1D23') && R.placaValida(' abc 1d23 '), 'antiga e Mercosul');
+    verdade(!R.placaValida('AB12345') && !R.placaValida('ABCD123') && !R.placaValida(''), 'inválidas');
+    igual([R.normalizarPlaca('abc-1234'), R.formatarPlaca('abc1234'), R.formatarPlaca('abc1d23')], ['ABC1234', 'ABC-1234', 'ABC1D23']);
+    igual(R.separarModeloFipe('Corolla XEi 2.0 Flex 16V Aut.'), { modelo: 'Corolla', versao: 'XEi 2.0 Flex 16V Aut.' });
+    igual(R.separarModeloFipe('Uno'), { modelo: 'Uno', versao: '' });
   });
   await teste('Importação inicial cria entrada, venda e remoção sem duplicar', () => {
     const cars = [carro, Object.assign({}, carro, { _id: 'c2', status: 'vendido', vendidoEm: '2026-10-15T10:00:00.000Z' }), Object.assign({}, carro, { _id: 'c3', deletadoEm: '2026-10-20T10:00:00.000Z' })];
@@ -239,11 +274,11 @@
   });
 
   // ---------- Planilha e PDF (precisam de internet para as bibliotecas) ----------
-  await teste('Planilha Excel é gerada com as 8 abas', async () => {
+  await teste('Planilha Excel é gerada com as 9 abas', async () => {
     await carregar('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js');
     const rel = R.criarRelatorio(movs, [carro], { tipo: 'mensal', chave: '2026-11', fmtR }, new Date(2026, 11, 1));
     const wb = R.gerarPlanilha(window.XLSX, { movs, cars: [carro], rel, fmtR, agora: new Date(2026, 11, 1) });
-    igual(wb.SheetNames, ['Resumo', 'Vendas do período', 'Mês a mês', 'Comissões por conta', 'Por proprietário', 'Vendas', 'Estoque atual', 'Movimentações']);
+    igual(wb.SheetNames, ['Resumo', 'Vendas do período', 'Mês a mês', 'Comissões por conta', 'Por proprietário', 'Por comprador', 'Vendas', 'Estoque atual', 'Movimentações']);
     const bytes = window.XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
     verdade(bytes.byteLength > 5000, 'arquivo pequeno demais');
   });

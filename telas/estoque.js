@@ -44,11 +44,11 @@ function vEstoque() {
   let list = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque);
   if (S.filtroStatus === 'ativos') list = list.filter(c => (c.status || 'disponivel') !== 'vendido');
   else if (S.filtroStatus !== 'todos') list = list.filter(c => (c.status || 'disponivel') === S.filtroStatus);
-  if (q) list = list.filter(c => [c.marca, c.modelo, c.versao, c.ano, c.cor, c.cidade].join(' ').toLowerCase().includes(q) || (RG.nomeProprietario(donoDoCarro(c)) && RG.proprietarioCombina(donoDoCarro(c), q)));
+  if (q) list = list.filter(c => [c.marca, c.modelo, c.versao, c.ano, c.cor, c.cidade].join(' ').toLowerCase().includes(q) || (c.placa && RG.normalizarPlaca(q).length >= 3 && c.placa.includes(RG.normalizarPlaca(q))) || (RG.nomeProprietario(donoDoCarro(c)) && RG.proprietarioCombina(donoDoCarro(c), q)) || (RG.nomeProprietario(compradorDoCarro(c)) && RG.proprietarioCombina(compradorDoCarro(c), q)));
   list.sort((a, b) => String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')));
   const total = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && disponivel(c)).length;
 
-  const busca = h('input', { type: 'search', id: 'busca', placeholder: 'Buscar modelo, marca, cor, proprietário...', value: S.busca, 'aria-label': 'Buscar no estoque',
+  const busca = h('input', { type: 'search', id: 'busca', placeholder: 'Buscar modelo, marca, cor, placa, proprietário...', value: S.busca, 'aria-label': 'Buscar no estoque',
     oninput: e => { S.busca = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById('busca'); el.focus(); el.setSelectionRange(pos, pos); } });
   return h('div', { class: 'stack' },
     h('div', { class: 'pagehead' },

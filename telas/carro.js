@@ -13,9 +13,11 @@ function vCarro() {
   const T = c.textos || {};
   let copyMain = null;
 
-  const regen = async (btn, kind) => {
+  // opts.auto: disparo automático depois de cadastrar o carro (se a IA falhar, tenta mais uma vez sozinho)
+  const regen = async (btn, kind, opts = {}) => {
     if (!S.sample) { toast('IA indisponível aqui'); return; }
     if (S.writing) return;
+    S.falhaTexto = null;
     S.writing = kind + c._id;
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Escrevendo... (pode levar até 1 minuto)';
     try {
@@ -24,10 +26,26 @@ function vCarro() {
         await atualizar(c._id, { historico: comHistorico(c, 'Nova versão do texto do anúncio gerada pela IA'), textos: Object.assign({}, T, { paragrafo: String(r.paragrafo || T.paragrafo || ''), resumoCurto: String(r.resumoCurto || T.resumoCurto || '') }) });
       } else {
         const r = await iaCatalogo(c, S.ajusteIA || '');
+        if (!String(r.descricao || '').trim()) throw Object.assign(new Error('vazio'), { code: 'empty_completion' });
         await atualizar(c._id, { fichaConferida: false, historico: comHistorico(c, T.catalogoDesc ? 'Nova versão do catálogo e do Instagram gerada pela IA' : 'Catálogo e Instagram escritos pela IA'), textos: Object.assign({}, T, { catalogoNome: String(r.nome || ''), catalogoDesc: String(r.descricao || ''), instagram: String(r.instagram || '') }) });
       }
       toast('Texto novo pronto');
-    } catch (e) { toast(e && e.code && !['invalid_argument', 'quota_exceeded'].includes(e.code) ? iaErro(e) : dbErro(e)); }
+    } catch (e) {
+      const msg = e && e.code && !['invalid_argument', 'quota_exceeded'].includes(e.code) ? iaErro(e) : dbErro(e);
+      // O aviso fica na tela (não só no balão que some), com o motivo e o botão para tentar de novo
+      S.falhaTexto = { chave: kind + c._id, m: msg };
+      const repetivel = !(e && ['session_expired', 'sampling_disabled', 'not_granted', 'invalid_argument', 'quota_exceeded'].includes(e.code));
+      if (opts.auto && !opts.segunda && repetivel) {
+        S.falhaTexto.m = msg + ' Vou tentar de novo sozinho em alguns segundos.';
+        const id = c._id;
+        setTimeout(() => {
+          const atual = S.cars.get(id);
+          if (!atual || (atual.textos && atual.textos.catalogoDesc) || S.writing) return;
+          if (S.view === 'carro' && S.carId === id) { S.autoCatalogo = 'segunda'; render(); }
+        }, 15000);
+      }
+      toast(msg);
+    }
     S.writing = null;
     btn.disabled = false; btn.textContent = old;
     if (S.view === 'carro') render();
@@ -50,7 +68,10 @@ function vCarro() {
     const has = T.catalogoDesc;
     const b = h('button', { class: 'btn' + (has ? '' : ' primary') }, has ? 'Gerar outra versão' : 'Escrever com IA');
     b.onclick = () => regen(b, 'catalogo'); busyBtn(b, 'catalogo');
-    if (!has) add(panel,h('div', { class: 'empty' }, h('h2', null, 'Texto ainda não escrito'), h('p', null, 'A IA escreve o catálogo e a legenda do Instagram a partir dos dados do carro.'), b));
+    const falhou = S.falhaTexto && S.falhaTexto.chave === 'catalogo' + c._id ? S.falhaTexto.m : null;
+    if (!has) add(panel,
+      falhou && S.writing !== 'catalogo' + c._id ? h('div', { class: 'notice bad', role: 'status' }, h('b', null, 'Não consegui escrever o texto agora. '), falhou) : null,
+      h('div', { class: 'empty' }, h('h2', null, 'Texto ainda não escrito'), h('p', null, 'A IA escreve o catálogo e a legenda do Instagram a partir dos dados do carro.'), b));
     else {
       const fichaOk = !!c.fichaConferida;
       const ficha = h('label', { class: 'row small', style: 'cursor:pointer' },
@@ -97,10 +118,11 @@ function vCarro() {
   }
 
   if (S.autoCatalogo) {
+    const segunda = S.autoCatalogo === 'segunda';
     S.autoCatalogo = false;
     if (isLoja && !T.catalogoDesc && S.sample && !S.writing) {
       const btn = panel.querySelector('.empty .btn') || h('button');
-      setTimeout(() => regen(btn, 'catalogo'), 0);
+      setTimeout(() => regen(btn, 'catalogo', { auto: true, segunda }), 0);
     }
   }
 
@@ -119,8 +141,8 @@ function vCarro() {
     if (desfaz && !await confirmBox('Desfazer a venda?', `${titulo(c)} volta para o estoque e a venda sai dos relatórios (fica registrada como "venda desfeita").`, 'Desfazer venda')) return;
     try {
       const patch = { status: st, vendidoEm: st === 'vendido' ? nowISO() : null, historico: comHistorico(c, `Situação: ${ST_NOME[antes]} → ${ST_NOME[st]}` + (venda ? ` por ${fmtN(venda.valorVenda)}` : '')) };
-      if (venda) { patch.valorVenda = venda.valorVenda; patch.comissaoRecebida = venda.comissao; Object.assign(patch, destinosNoCarro(venda)); if (venda.custo != null) patch.custo = venda.custo; }
-      if (desfaz) { patch.valorVenda = null; patch.comissaoRecebida = null; Object.assign(patch, destinosNoCarro(null)); }
+      if (venda) { patch.valorVenda = venda.valorVenda; patch.comissaoRecebida = venda.comissao; Object.assign(patch, destinosNoCarro(venda), compradorNoCarro(venda)); if (venda.custo != null) patch.custo = venda.custo; if (venda.comprador) patch.historico = comHistorico(c, `Situação: ${ST_NOME[antes]} → Vendido por ${fmtN(venda.valorVenda)} para ${venda.comprador.nome}`); }
+      if (desfaz) { patch.valorVenda = null; patch.comissaoRecebida = null; Object.assign(patch, destinosNoCarro(null), compradorNoCarro(null)); }
       await atualizar(c._id, patch);
       if (venda) registrarMov('venda', Object.assign({}, c, patch), { valorVenda: venda.valorVenda, comissao: venda.comissao, destinos: venda.destinos });
       if (desfaz) registrarMov('venda_desfeita', c);
@@ -148,8 +170,15 @@ function vCarro() {
     h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('estoque') }, '← Estoque'),
     h('div', { class: 'split' },
       h('div', { class: 'stack' },
-        fotos.length ? h('img', { class: 'hero-photo', src: blobUrl(fotos[0]), alt: titulo(c), onclick: () => verFoto(fotos, 0) }) : h('div', { class: 'thumb', style: 'width:100%;height:110px;font-size:1.4rem' }, 'sem foto'),
-        fotos.length > 1 ? h('div', { class: 'photos' }, fotos.slice(1).map((id, i) => h('div', { class: 'photo' }, h('img', { src: blobUrl(id), alt: `Foto ${i + 2}`, loading: 'lazy', style: 'cursor:zoom-in', onclick: () => verFoto(fotos, i + 1) })))) : null,
+        h('div', { class: 'hero-wrap' },
+          fotos.length ? h('img', { class: 'hero-photo', src: blobUrl(fotos[0]), alt: titulo(c), onclick: () => verMidia(midiaDoCarro(c), 0, titulo(c)) }) : h('div', { class: 'thumb', style: 'width:100%;height:110px;font-size:1.4rem' }, 'sem foto'),
+          // Selo na capa: avisa que o carro tem vídeo (os vídeos ficam no fim da fileira) e abre o primeiro
+          (c.videos || []).length ? h('button', { type: 'button', class: 'hero-videos', onclick: () => verMidia(midiaDoCarro(c), fotos.length, titulo(c)) },
+            h('span', { class: 'play', 'aria-hidden': 'true' }, '▶'), `${c.videos.length} ${c.videos.length === 1 ? 'vídeo' : 'vídeos'}`) : null),
+        fotos.length > 1 || (c.videos || []).length ? h('div', { class: 'photos' },
+          fotos.slice(1).map((id, i) => h('div', { class: 'photo' }, h('img', { src: blobUrl(id), alt: `Foto ${i + 2}`, loading: 'lazy', style: 'cursor:zoom-in', onclick: () => verMidia(midiaDoCarro(c), i + 1, titulo(c)) }))),
+          (c.videos || []).map((id, i) => miniVideo(id, `Vídeo ${i + 1}`, () => verMidia(midiaDoCarro(c), fotos.length + i, titulo(c))))) : null,
+        botaoBaixarMidia(c),
         h('div', null,
           h('div', { class: 'muted small' }, (isLoja ? 'Loja' : 'Repasse') + (c.cidade ? ' · ' + c.cidade : '')),
           h('h1', null, titulo(c)),
@@ -165,7 +194,8 @@ function vCarro() {
           c.status === 'vendido' && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (RG.num(c.custo) != null ? ` · lucro ${fmtR(c.valorVenda - c.custo)}` : ''))] : null,
           c.status === 'vendido' ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
           c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
-          !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null),
+          !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null,
+          c.placa ? [h('dt', null, 'Placa'), h('dd', null, RG.formatarPlaca(c.placa))] : null),
         h('div', { class: 'actions grid n' + (2 + ((c.status || 'disponivel') !== 'vendido' ? 1 : 0) + (S.admin ? 1 : 0)) },
           h('button', { class: 'btn', onclick: () => editarCarro(c._id) }, 'Editar'),
           (c.status || 'disponivel') !== 'vendido' ? h('button', { class: 'btn', onclick: () => setStatus('vendido') }, 'Vendido') : h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Disponível'),
@@ -180,7 +210,8 @@ function vCarro() {
         String(c.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
           h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna · não aparece nos anúncios'),
           h('div', { style: 'white-space:pre-wrap' }, c.obsInterna.trim())) : null,
-        blocoDonoCarro(c),
+        c.status === 'vendido' ? blocoCompradorCarro(c) : null,
+    blocoDonoCarro(c),
         reduzBox,
         histBox),
       h('div', { class: 'card stack' },
@@ -188,6 +219,25 @@ function vCarro() {
         panel)),
     copyMain && copyMain.txt ? h('div', { class: 'copybar' },
       h('button', { class: 'btn primary block', onclick: () => { copyText(copyMain.txt, copyMain.label); registrarCopia(c); } }, copyMain.btn)) : null);
+}
+// Comprador do carro vendido (mesmo cadastro de pessoas e empresas): mostra, adiciona ou troca
+function blocoCompradorCarro(c) {
+  const p = compradorDoCarro(c), nome = RG.nomeProprietario(p);
+  if (!nome) return h('section', { class: 'card stack' }, h('div', { class: 'spread' }, h('h3', null, 'Comprador'), h('span', { class: 'muted small' }, 'não informado')),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => editarCompradorDoCarro(c) }, 'Adicionar comprador')));
+  const wa = linkWhats(p.telefone), id = c.compradorId && S.proprietarios.has(c.compradorId) ? c.compradorId : null;
+  const tambemDono = id && carrosDoDono(id).filter(x => x._id !== c._id).length;
+  return h('section', { class: 'card stack' },
+    h('div', { class: 'spread' }, h('h3', null, 'Comprador'), h('span', { class: 'chip' }, p.tipo === 'PJ' ? 'Empresa' : 'Pessoa física')),
+    h('dl', { class: 'kv' },
+      h('dt', null, p.tipo === 'PJ' ? 'Empresa' : 'Nome'), h('dd', null, nome),
+      p.tipo === 'PJ' ? [h('dt', null, 'Responsável'), h('dd', null, p.responsavel || '—')] : null,
+      h('dt', null, 'Telefone'), h('dd', null, p.telefone ? h('a', { href: 'tel:' + RG.soDigitos(p.telefone) }, p.telefone) : '—')),
+    tambemDono ? h('div', { class: 'small muted' }, `Também é proprietário de ${tambemDono} ${tambemDono === 1 ? 'carro' : 'carros'} no cadastro.`) : null,
+    h('div', { class: 'actions' },
+      id ? h('button', { class: 'btn', onclick: () => go('proprietario', { donoId: id }) }, 'Ver cadastro') : null,
+      wa ? h('a', { class: 'btn', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
+      h('button', { class: 'btn', onclick: () => editarCompradorDoCarro(c) }, 'Trocar ou editar')));
 }
 // Proprietário do carro (pessoa ou empresa): mostra, adiciona ou troca, mesmo em carros já cadastrados
 function blocoDonoCarro(c) {
@@ -206,23 +256,118 @@ function blocoDonoCarro(c) {
       wa ? h('a', { class: 'btn', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
       h('button', { class: 'btn', onclick: () => editarDonoDoCarro(c) }, 'Trocar ou editar')));
 }
-function verFoto(fotos, i) {
-  let idx = i;
-  const img = h('img', { src: blobUrl(fotos[idx]), alt: '' });
-  // teclado: ← → passam as fotos, Esc fecha
+// Miniatura de vídeo (mesmo tamanho das fotos, com o símbolo de play); usada na tela do carro e no formulário
+// Miniatura do vídeo: o vídeo carrega fora da página (sem player na tela, que faz o navegador "piscar"), tiramos
+// um quadro e mostramos como <img>. A imagem fica guardada na memória (CAPAS_VIDEO) para as próximas vezes.
+const CAPAS_VIDEO = new Map(), CAPAS_PEDIDAS = new Map();
+function quadroDoVideo(id) {
+  if (CAPAS_PEDIDAS.has(id)) return CAPAS_PEDIDAS.get(id);
+  const pr = new Promise(ok => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
+    let feito = false;
+    const fim = url => { if (feito) return; feito = true; v.removeAttribute('src'); v.load(); if (url) CAPAS_VIDEO.set(id, url); ok(url || ''); };
+    const tirar = () => {
+      if (!v.videoWidth) return;
+      try {
+        const lado = 200, cv = document.createElement('canvas'), k = Math.max(lado / v.videoWidth, lado / v.videoHeight);
+        cv.width = lado; cv.height = lado;
+        cv.getContext('2d').drawImage(v, (lado - v.videoWidth * k) / 2, (lado - v.videoHeight * k) / 2, v.videoWidth * k, v.videoHeight * k);
+        fim(cv.toDataURL('image/jpeg', 0.75));
+      } catch { fim(''); }
+    };
+    v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); } catch { tirar(); } });
+    v.addEventListener('seeked', tirar);
+    v.addEventListener('error', () => fim(''));
+    setTimeout(() => fim(''), 20000);
+    v.src = videoUrl(id);
+  });
+  CAPAS_PEDIDAS.set(id, pr);
+  return pr;
+}
+function capaDoVideo(id) {
+  const img = h('img', { alt: '', src: CAPAS_VIDEO.get(id) || 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
+  if (!CAPAS_VIDEO.has(id)) quadroDoVideo(id).then(url => { if (url) img.src = url; });
+  return img;
+}
+function miniVideo(id, rotulo, aoTocar) {
+  return h('div', { class: 'photo video-mini' },
+    h('button', { type: 'button', class: 'video-mini-btn', 'aria-label': 'Assistir ' + rotulo.toLowerCase(), onclick: aoTocar },
+      capaDoVideo(id),
+      h('span', { class: 'play', 'aria-hidden': 'true' }, '▶'),
+      h('span', { class: 'tag-video', 'aria-hidden': 'true' }, 'VÍDEO')));
+}
+// Fotos e vídeos em tela cheia, como no WhatsApp: setas passam por todos, "Baixar" salva o que está aberto.
+// itens: [{ tipo: 'foto' | 'video', url, nome, rotulo }] (midiaDoCarro).
+function verMidia(itens, i, nomeBase) {
+  if (!itens.length) return;
+  let idx = Math.max(0, Math.min(i, itens.length - 1)), ultimaTroca = 0;
+  const palco = h('div', { class: 'midia-palco' });
+  const rot = h('span', { class: 'small muted' });
+  const abrir = h('a', { class: 'btn', target: '_blank', rel: 'noopener' }, 'Abrir em nova aba');
+  const mostrar = () => {
+    const it = itens[idx];
+    palco.querySelector('video')?.pause();
+    fill(palco, it.tipo === 'video' ? h('video', { src: it.url, controls: true, autoplay: true, playsinline: true }) : h('img', { src: it.url, alt: it.rotulo || '' }));
+    rot.textContent = itens.length > 1 ? `${it.rotulo || ''} · ${idx + 1} de ${itens.length}` : (it.rotulo || '');
+    abrir.href = it.url;
+  };
+  const nav = d => { if (itens.length < 2) return; idx = (idx + d + itens.length) % itens.length; ultimaTroca = Date.now(); mostrar(); };
   const tecla = e => { if (e.key === 'ArrowLeft') nav(-1); else if (e.key === 'ArrowRight') nav(1); else if (e.key === 'Escape') close(); };
-  const close = () => { ov.remove(); document.removeEventListener('keydown', tecla); };
-  let ultimaTroca = 0;
-  const nav = d => { if (fotos.length < 2) return; idx = (idx + d + fotos.length) % fotos.length; img.src = blobUrl(fotos[idx]); link.href = blobUrl(fotos[idx]); ultimaTroca = Date.now(); };
-  const link = h('a', { class: 'btn', href: blobUrl(fotos[idx]), target: '_blank', rel: 'noopener' }, 'Abrir em nova aba');
-  // clique fora fecha, mas não logo depois de passar foto (clique rápido nas setas não pode fechar sem querer)
+  const close = () => { palco.querySelector('video')?.pause(); ov.remove(); document.removeEventListener('keydown', tecla); };
+  // deslizar o dedo para o lado também passa (celular)
+  let x0 = null;
+  palco.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  palco.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) nav(dx < 0 ? 1 : -1); });
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov && Date.now() - ultimaTroca > 700) close(); } },
-    h('div', { class: 'dialog viewer', style: 'max-width:900px' }, img,
-      h('div', { class: 'row', style: 'justify-content:space-between' },
-        fotos.length > 1 ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => nav(-1) }, '←'), h('button', { class: 'btn', onclick: () => nav(1) }, '→')) : h('span'),
-        h('div', { class: 'row' }, link, h('button', { class: 'btn primary', onclick: close }, 'Fechar')))));
+    h('div', { class: 'dialog viewer', style: 'max-width:900px' }, palco,
+      h('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
+        itens.length > 1 ? h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': 'Anterior', onclick: () => nav(-1) }, '←'), h('button', { class: 'btn', 'aria-label': 'Próximo', onclick: () => nav(1) }, '→'), rot) : rot,
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', onclick: () => baixarMidia([itens[idx]], nomeBase) }, 'Baixar'),
+          abrir,
+          h('button', { class: 'btn primary', onclick: close }, 'Fechar')))));
+  mostrar();
   document.body.append(ov);
   document.addEventListener('keydown', tecla);
+}
+// Usado no formulário (só os vídeos)
+function verVideo(lista, i) { verMidia(lista.map((id, n) => ({ tipo: 'video', url: videoUrl(id), nome: `video ${n + 1}.mp4`, rotulo: `Vídeo ${n + 1}` })), i, 'video'); }
+
+function botaoBaixarMidia(c) {
+  const nf = (c.fotos || []).length, nv = (c.videos || []).length;
+  if (!nf && !nv) return null;
+  return h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => escolherMidia(c) },
+    nv ? `Baixar fotos e vídeos (${nf + nv})` : `Baixar fotos (${nf})`));
+}
+
+// Escolher quais fotos e vídeos baixar: toque para marcar, "Todos" marca tudo
+function escolherMidia(c) {
+  const itens = midiaDoCarro(c), sel = new Set();
+  const grade = h('div', { class: 'midia-grade' });
+  const btnBaixar = h('button', { class: 'btn primary' });
+  const btnTodos = h('button', { class: 'btn' });
+  const atualizar = () => {
+    [...grade.children].forEach((el, i) => { el.classList.toggle('sel', sel.has(i)); el.setAttribute('aria-pressed', sel.has(i) ? 'true' : 'false'); });
+    btnBaixar.textContent = sel.size ? `Baixar ${sel.size} ${sel.size === 1 ? 'arquivo' : 'arquivos'}` : 'Escolha o que baixar';
+    btnBaixar.disabled = !sel.size;
+    btnTodos.textContent = sel.size === itens.length ? 'Desmarcar todos' : 'Marcar todos';
+  };
+  itens.forEach((it, i) => grade.append(h('button', { type: 'button', class: 'midia-item', 'aria-label': it.rotulo, onclick: () => { sel.has(i) ? sel.delete(i) : sel.add(i); atualizar(); } },
+    it.tipo === 'video' ? capaDoVideo(it.id) : h('img', { src: it.url, alt: '', loading: 'lazy' }),
+    it.tipo === 'video' ? h('span', { class: 'play', 'aria-hidden': 'true' }, '▶') : null,
+    h('span', { class: 'marca', 'aria-hidden': 'true' }, '✓'))));
+  const fechar = () => ov.remove();
+  btnTodos.onclick = () => { if (sel.size === itens.length) sel.clear(); else itens.forEach((_, i) => sel.add(i)); atualizar(); };
+  btnBaixar.onclick = () => { const lista = itens.filter((_, i) => sel.has(i)); fechar(); baixarMidia(lista, titulo(c)); };
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) fechar(); } },
+    h('div', { class: 'dialog stack', style: 'max-width:640px' },
+      h('div', { class: 'spread' }, h('h3', null, 'Escolha o que baixar'), btnTodos),
+      h('div', { class: 'small muted' }, 'Toque nas fotos e vídeos para marcar.'),
+      grade,
+      h('div', { class: 'actions' }, btnBaixar, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'))));
+  atualizar();
+  document.body.append(ov);
 }
 
 // Registro da tela

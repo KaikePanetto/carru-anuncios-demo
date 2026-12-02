@@ -55,6 +55,18 @@
   // Cadastro na coleção 'proprietarios': { tipo: 'PF'|'PJ', nome (pessoa ou empresa), telefone, responsavel (só PJ) }.
   // O carro guarda proprietarioId e uma cópia dos dados. Fica só no app (com login): nunca vai para a IA, anúncios ou planilha ao vivo.
   const soDigitos = v => String(v == null ? '' : v).replace(/\D/g, '');
+  // ---------- Placa ----------
+  // Antiga (ABC1234) ou Mercosul (ABC1D23). Guardada sem traço e em maiúsculas; mostrada como ABC-1234 ou ABC1D23.
+  const normalizarPlaca = v => String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const placaValida = v => /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(normalizarPlaca(v));
+  const formatarPlaca = v => { const p = normalizarPlaca(v); return /^[A-Z]{3}[0-9]{4}$/.test(p) ? p.slice(0, 3) + '-' + p.slice(3) : p; };
+  // Modelo da FIPE ("Corolla XEi 2.0 Flex 16V Aut.") em modelo + versão para o cadastro
+  function separarModeloFipe(t) {
+    const s = String(t || '').trim().replace(/\s+/g, ' ');
+    if (!s) return { modelo: '', versao: '' };
+    const i = s.indexOf(' ');
+    return i < 0 ? { modelo: s, versao: '' } : { modelo: s.slice(0, i), versao: s.slice(i + 1) };
+  }
   function formatarTelefone(v) {
     const d = soDigitos(v);
     if (d.length === 11) return d.replace(/(\d{2})(\d{5})(\d{4})/, '$1 $2-$3');
@@ -85,21 +97,24 @@
     const dig = soDigitos(termo);
     return normTxt([p.nome, p.responsavel].join(' ')).includes(t) || (dig.length >= 4 && soDigitos(p.telefone).includes(dig));
   }
-  // Vendas agrupadas por proprietário (pelo id do cadastro; o nome mostrado é o da venda mais recente)
-  function vendasPorProprietario(vendas) {
+  // Vendas agrupadas por pessoa/empresa (pelo id do cadastro; o nome mostrado é o da venda mais recente).
+  // campo: 'proprietario' (quem vendeu o carro para a CARRU anunciar) ou 'comprador' (quem comprou). O cadastro é o mesmo.
+  function vendasPorPessoa(vendas, campo = 'proprietario') {
     const mapa = new Map(), zero = () => ({ vendas: 0, faturamento: 0, comissoes: 0 });
     const tot = { PF: zero(), PJ: zero(), sem: zero() };
     const somar = (r, m) => { r.vendas++; r.faturamento += num(m.valorVenda) || 0; r.comissoes += num(m.comissao) || 0; };
     for (const m of ordenar(vendas || [])) {
-      if (!m.proprietario) { somar(tot.sem, m); continue; }
-      const k = m.proprietarioId || ((m.proprietarioTipo || 'PF') + ':' + normTxt(m.proprietario));
-      const r = mapa.get(k) || Object.assign({ id: m.proprietarioId || '', nome: '', tipo: 'PF' }, zero());
-      r.nome = m.proprietario; r.tipo = m.proprietarioTipo === 'PJ' ? 'PJ' : 'PF';
+      if (!m[campo]) { somar(tot.sem, m); continue; }
+      const k = m[campo + 'Id'] || ((m[campo + 'Tipo'] || 'PF') + ':' + normTxt(m[campo]));
+      const r = mapa.get(k) || Object.assign({ id: m[campo + 'Id'] || '', nome: '', tipo: 'PF' }, zero());
+      r.nome = m[campo]; r.tipo = m[campo + 'Tipo'] === 'PJ' ? 'PJ' : 'PF';
       somar(r, m); somar(tot[r.tipo], m); mapa.set(k, r);
     }
     const lista = [...mapa.values()].sort((a, b) => b.vendas - a.vendas || b.faturamento - a.faturamento);
     return { lista, PF: tot.PF, PJ: tot.PJ, sem: tot.sem };
   }
+  const vendasPorProprietario = vendas => vendasPorPessoa(vendas, 'proprietario');
+  const vendasPorComprador = vendas => vendasPorPessoa(vendas, 'comprador');
   // Limpa a lista de destinos da comissão: só contas com id e valor maior que zero
   function normalizarDestinos(ds) {
     return (Array.isArray(ds) ? ds : []).map(d => ({ contaId: String((d && d.contaId) || ''), nome: String((d && d.nome) || ''), tipo: d && TIPOS_CONTA[d.tipo] ? d.tipo : null, valor: num(d && d.valor) }))
@@ -131,6 +146,58 @@
     }).filter(d => d.valor > 0);
   }
   const fmtInt = v => Math.round(Number(v) || 0).toLocaleString('pt-BR');
+
+  // ---------- Português: acentos que a IA às vezes esquece ----------
+  // Rede de segurança depois da IA: corrige só palavras SEM ambiguidade (ex.: "nao" -> "não", "revisoes" -> "revisões").
+  // Palavras que existem com e sem acento ("esta", "e", "pais", "pratica") ficam de fora. Mantém maiúsculas.
+  const ACENTOS = Object.fromEntries((
+    'nao:não sao:são entao:então tambem:também voce:você voces:vocês ja:já so:só ate:até apos:após porem:porém alem:além atraves:através ' +
+    'unico:único unica:única unicos:únicos unicas:únicas otimo:ótimo otima:ótima otimos:ótimos otimas:ótimas ' +
+    'automatico:automático automatica:automática automaticos:automáticos automaticas:automáticas manual:manual ' +
+    'eletrico:elétrico eletrica:elétrica eletricos:elétricos eletricas:elétricas eletronico:eletrônico eletronica:eletrônica eletronicos:eletrônicos eletronicas:eletrônicas ' +
+    'mecanico:mecânico mecanica:mecânica mecanicos:mecânicos mecanicas:mecânicas hidraulico:hidráulico hidraulica:hidráulica ' +
+    'veiculo:veículo veiculos:veículos cambio:câmbio cambios:câmbios preco:preço precos:preços concessionaria:concessionária concessionarias:concessionárias ' +
+    'seguranca:segurança multimidia:multimídia camera:câmera cameras:câmeras farois:faróis combustivel:combustível combustiveis:combustíveis alcool:álcool ' +
+    'economico:econômico economica:econômica economicos:econômicos economicas:econômicas agil:ágil facil:fácil dificil:difícil util:útil ' +
+    'familia:família familias:famílias rapido:rápido rapida:rápida rapidos:rápidos rapidas:rápidas numero:número numeros:números ' +
+    'proximo:próximo proxima:próxima ultimo:último ultima:última ultimos:últimos ultimas:últimas video:vídeo videos:vídeos ' +
+    'historico:histórico historicos:históricos codigo:código pneumatico:pneumático tecnico:técnico tecnica:técnica tecnicos:técnicos ' +
+    'ceramica:cerâmica estetica:estética classico:clássico classica:clássica basico:básico basica:básica dinamico:dinâmico dinamica:dinâmica ' +
+    'caracteristica:característica caracteristicas:características especifico:específico especifica:específica ' +
+    'quilometro:quilômetro quilometros:quilômetros media:média medias:médias pais:pais ' +
+    'excelente:excelente extremamente:extremamente garagem:garagem impecavel:impecável ' +
+    'lancamento:lançamento lancamentos:lançamentos acessorio:acessório acessorios:acessórios ' +
+    'servico:serviço servicos:serviços espaco:espaço espacos:espaços forca:força comeco:começo crianca:criança criancas:crianças confianca:confiança cobranca:cobrança mudanca:mudança licenca:licença pecas:peças traco:traço tracos:traços esforco:esforço ' +
+    'saude:saúde conteudo:conteúdo periodo:período unidade:unidade possivel:possível possiveis:possíveis'
+  ).split(' ').map(x => x.split(':')).filter(([a, b]) => a !== b.toLowerCase()));
+  // Terminações que em português sempre levam acento ou cedilha
+  const TERMINACOES = [[/(\p{L}{2,})cao$/u, '$1ção'], [/(\p{L}{2,})coes$/u, '$1ções'], [/(\p{L}{2,})soes$/u, '$1sões'], [/(\p{L}{2,})sao$/u, '$1são'],
+    [/(\p{L}{2,})avel$/u, '$1ável'], [/(\p{L}{2,})aveis$/u, '$1áveis'], [/(\p{L}{2,})ivel$/u, '$1ível'], [/(\p{L}{2,})iveis$/u, '$1íveis'],
+    [/(\p{L}{2,})encia$/u, '$1ência'], [/(\p{L}{2,})encias$/u, '$1ências'], [/(\p{L}{2,})ancia$/u, '$1ância'], [/(\p{L}{2,})ancias$/u, '$1âncias']];
+  const comCaixa = (orig, novo) => orig.length > 1 && orig === orig.toUpperCase() ? novo.toUpperCase()
+    : orig[0] === orig[0].toUpperCase() && orig[0] !== orig[0].toLowerCase() ? novo[0].toUpperCase() + novo.slice(1) : novo;
+  function corrigirPalavra(w) {
+    const low = w.toLowerCase();
+    if (!/^[a-z]+$/.test(low)) return w;                      // já tem acento, número ou símbolo: não mexe
+    if (ACENTOS[low]) return comCaixa(w, ACENTOS[low]);
+    for (const [re, sub] of TERMINACOES) if (re.test(low)) return comCaixa(w, low.replace(re, sub));
+    return w;
+  }
+  function corrigirPortugues(t) {
+    if (t == null) return t;
+    // não mexe em marcadores ({{PRECO}}, [V1]), links, e-mails e hashtags
+    return String(t).split(/(\{\{[A-Z]+\}\}|\[V\d+\]|https?:\/\/\S+|\S+@\S+|#[\p{L}\d_]+)/u)
+      .map((parte, i) => i % 2 ? parte : parte.replace(/[\p{L}]+/gu, corrigirPalavra)).join('');
+  }
+  // Aplica nos campos de texto que a IA devolveu (strings e listas de strings)
+  function corrigirCamposIA(r, campos) {
+    if (!r || typeof r !== 'object') return r;
+    for (const k of campos) {
+      if (typeof r[k] === 'string') r[k] = corrigirPortugues(r[k]);
+      else if (Array.isArray(r[k])) r[k] = r[k].map(x => typeof x === 'string' ? corrigirPortugues(x) : x);
+    }
+    return r;
+  }
 
   // ---------- Texto do catálogo já pronto na descrição ----------
   // Carro novo da Loja: se a descrição enviada já é um anúncio completo (várias linhas, tópicos, contato, convite...),
@@ -179,6 +246,8 @@
       fipe, preco, custo, vendeLojaPor: num(c.vendeLojaPor), entradaEm: inicioDoCarro(c)
     };
     if (tipo === 'venda') {
+      // Quem comprou (mesmo cadastro de pessoas e empresas dos proprietários). Só o nome e o tipo: telefone fica no cadastro.
+      m.compradorId = c.compradorId || ''; m.comprador = nomeProprietario(c.comprador); m.compradorTipo = m.comprador ? tipoProprietario(c.comprador) : '';
       m.valorVenda = num(extra.valorVenda) != null ? num(extra.valorVenda) : preco;
       m.lucro = m.valorVenda != null && custo != null ? m.valorVenda - custo : null;
       m.descontoPedido = preco != null && m.valorVenda != null ? preco - m.valorVenda : null;
@@ -242,7 +311,7 @@
     const comLucro = vendas.filter(m => num(m.lucro) != null);
     const comComissao = vendas.filter(m => num(m.comissao) != null);
     const totComissao = soma(comComissao, m => m.comissao);
-    const contas = comissoesPorConta(comComissao), donos = vendasPorProprietario(vendas);
+    const contas = comissoesPorConta(comComissao), donos = vendasPorProprietario(vendas), compradores = vendasPorComprador(vendas);
     const comDias = vendas.map(m => num(m.diasEmEstoque)).filter(v => v != null);
     const fat = soma(vendas, m => m.valorVenda);
     const porEstoque = {};
@@ -262,6 +331,7 @@
       comissaoPct: comComissao.length && soma(comComissao, m => m.valorVenda) ? totComissao / soma(comComissao, m => m.valorVenda) * 100 : null,
       porConta: contas.lista, comissoesPF: contas.PF, comissoesPJ: contas.PJ, comissoesSemConta: contas.semConta,
       porProprietario: donos.lista, proprietariosPF: donos.PF, proprietariosPJ: donos.PJ, semProprietario: donos.sem,
+      porComprador: compradores.lista, compradoresPF: compradores.PF, compradoresPJ: compradores.PJ, semComprador: compradores.sem,
       margemLucro: comLucro.length && soma(comLucro, m => m.valorVenda) ? soma(comLucro, m => m.lucro) / soma(comLucro, m => m.valorVenda) * 100 : null,
       diasMedio: media(comDias),
       descontoMedio: media(vendas.map(m => num(m.descontoPedido)).filter(v => v != null)),
@@ -431,7 +501,7 @@
     const ate = p.fim < agora.toISOString() ? p.fim : agora.toISOString();
     const r = resumo(movs, p), ra = resumo(movs, pAnt), est = estoqueAtual(cars, agora.toISOString());
     const semLista = x => { const o = Object.assign({}, x); delete o.lista; return o; };
-    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, proprietario: m.proprietario || '', proprietarioTipo: m.proprietarioTipo || '', fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, comissao: m.comissao, destinos: m.destinos || [], custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
+    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, proprietario: m.proprietario || '', proprietarioTipo: m.proprietarioTipo || '', comprador: m.comprador || '', compradorTipo: m.compradorTipo || '', fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, comissao: m.comissao, destinos: m.destinos || [], custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
     const fmtR = opts.fmtR || (v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     return {
       tipo: opts.tipo, chave, rotulo, ini: p.ini, fim: p.fim, ate, geradoEm: agora.toISOString(), automatico: !!opts.automatico,
@@ -473,7 +543,7 @@
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas do período', rel.rotulo, [
       { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'Estoque', v: m => ESTOQUES[m.estoque] },
-      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' },
+      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' }, { nome: 'Comprador', v: m => m.comprador || '', largura: 24 }, { nome: 'PF/PJ comprador', v: m => m.compradorTipo || '', alinhar: 'center' },
       { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 }, { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15 },
       { nome: 'Comissão', v: m => m.comissao, fmt: 'moeda', largura: 15, destaque: true },
       { nome: 'Destino da comissão', v: m => textoDestinos(m.destinos, fmtInt), largura: 34 }, { nome: 'Comissão PF', v: m => somaTipo(m, 'PF'), fmt: 'moeda', largura: 14 }, { nome: 'Comissão PJ', v: m => somaTipo(m, 'PJ'), fmt: 'moeda', largura: 14 },
@@ -520,13 +590,25 @@
       { nome: 'Valor vendido', v: x => x.faturamento, fmt: 'moeda', largura: 18 }, { nome: 'Comissões', v: x => x.comissoes, fmt: 'moeda', largura: 16, destaque: true }
     ], linhasDono), 'Por proprietário');
 
+    // 2b) Vendas por comprador (mesmo cadastro de pessoas e empresas)
+    const linhasComprador = (rTudo.porComprador || []).map(r => {
+      const cad = cadastro.find(x => x._id === r.id) || acharProprietario(cadastro, r) || {};
+      return Object.assign({}, r, { telefone: cad.telefone || '', responsavel: cad.responsavel || '' });
+    });
+    XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas por comprador', `Todas as vendas · PF ${fmtInt((rTudo.compradoresPF || {}).vendas || 0)} · PJ ${fmtInt((rTudo.compradoresPJ || {}).vendas || 0)} · sem comprador ${fmtInt((rTudo.semComprador || {}).vendas || 0)} · ${geradoEm}`, [
+      { nome: 'Comprador', v: x => x.nome, largura: 28, destaque: true }, { nome: 'Tipo', v: x => x.tipo === 'PJ' ? 'PJ · Empresa' : 'PF · Pessoa física', largura: 20 },
+      { nome: 'Responsável', v: x => x.responsavel, largura: 22 }, { nome: 'Telefone', v: x => x.telefone, largura: 16 },
+      { nome: 'Compras', v: x => x.vendas, fmt: 'int' }, { nome: 'Valor comprado', v: x => x.faturamento, fmt: 'moeda', largura: 18 },
+      { nome: 'Comissões', v: x => x.comissoes, fmt: 'moeda', largura: 16, destaque: true }
+    ], linhasComprador), 'Por comprador');
+
     // 3) Vendas (todas)
     const vendas = vendasEfetivas(movs).slice().reverse();
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas', `${vendas.length} vendas · faturamento total ${fmtR(rTudo.faturamento)} · ${geradoEm}`, [
       { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'KM', v: m => m.km, fmt: 'int' }, { nome: 'Cor', v: m => m.cor }, { nome: 'Câmbio', v: m => m.cambio },
       { nome: 'Estoque', v: m => ESTOQUES[m.estoque] }, { nome: 'Cidade', v: m => m.cidade, largura: 14 },
-      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' },
+      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' }, { nome: 'Comprador', v: m => m.comprador || '', largura: 24 }, { nome: 'PF/PJ comprador', v: m => m.compradorTipo || '', alinhar: 'center' },
       { nome: 'FIPE', v: m => m.fipe, fmt: 'moeda', largura: 15 }, { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 },
       { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15, destaque: true }, { nome: 'Comissão', v: m => m.comissao, fmt: 'moeda', largura: 15, destaque: true },
       { nome: 'Comissão (%)', v: m => num(m.comissao) != null && m.valorVenda ? m.comissao / m.valorVenda * 100 : null, fmt: 'pct' },
@@ -649,6 +731,8 @@
       a.porConta.map(r => [r.nome, r.tipo || '—', fmtN(r.vendas), moeda(r.comissoes)]), { extra: { columnStyles: { 2: dir, 3: dir } } });
     if ((a.porProprietario || []).length) tabela('Vendas por proprietário', ['Proprietário', 'Tipo', 'Vendas', 'Valor vendido', 'Comissões'],
       a.porProprietario.map(r => [r.nome, r.tipo, fmtN(r.vendas), moeda(r.faturamento), moeda(r.comissoes)]), { extra: { columnStyles: { 2: dir, 3: dir, 4: dir } } });
+    if ((a.porComprador || []).length) tabela('Vendas por comprador', ['Comprador', 'Tipo', 'Compras', 'Valor comprado', 'Comissões'],
+      a.porComprador.map(r => [r.nome, r.tipo, fmtN(r.vendas), moeda(r.faturamento), moeda(r.comissoes)]), { extra: { columnStyles: { 2: dir, 3: dir, 4: dir } } });
     tabela(`Vendas do período (${(rel.vendas || []).length})`, ['Data', 'Carro', 'Ano', 'Estoque', 'Pedido', 'Vendido por', 'Comissão', 'Lucro', 'Dias'],
       (rel.vendas || []).map(m => [dataBR(m.em), m.carro + (m.versao ? ' ' + m.versao : ''), m.ano, ESTOQUES[m.estoque] || '', moeda(m.preco), moeda(m.valorVenda), moeda(m.comissao), moeda(m.lucro), m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque)]),
       { vazio: 'Nenhuma venda registrada no período.', extra: { columnStyles: { 4: dir, 5: dir, 6: dir, 7: dir, 8: dir }, styles: { fontSize: 7.5, cellPadding: 1.6, textColor: tinta, lineColor: [217, 207, 227], lineWidth: 0.15 } } });
@@ -668,7 +752,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -68,6 +68,10 @@ function vendaBox(c, opts = {}) {
       comissao: ini('comissao', opts.combo ? null : parseNum(c && c.comissao)),
       custo: ini('custo', opts.combo ? null : parseNum(c && c.custo)),
       dest: {},              // contaId -> valor
+      // Comprador (opcional): mesmo cadastro de pessoas e empresas dos proprietários
+      comprador: Object.assign({ tipo: 'PF' }, opts.comprador ? JSON.parse(JSON.stringify(opts.comprador)) : {}),
+      compradorId: opts.compradorId || null,
+      verComprador: !!(opts.comprador && RG.temProprietario(opts.comprador)),
       mexeu: !!(opts.destinos && opts.destinos.length)   // o usuário (ou a venda corrigida) já definiu a divisão
     };
     const aplicarDestinos = ds => { st.dest = {}; for (const d of RG.normalizarDestinos(ds)) st.dest[d.contaId] = d.valor; };
@@ -104,6 +108,23 @@ function vendaBox(c, opts = {}) {
       statusDest,
       h('div', { class: 'muted small' }, 'As contas (PF ou PJ) e a divisão padrão ficam em Configurações → Contas da comissão.'));
 
+    // ---- bloco "Comprador" ----
+    const blocoComprador = h('div', { class: 'card stack', style: 'padding:12px' });
+    function desenhaComprador() {
+      if (!st.verComprador) {
+        fill(blocoComprador, h('div', { class: 'spread' }, h('b', null, 'Comprador'), h('span', { class: 'muted small' }, 'opcional')),
+          h('button', { type: 'button', class: 'btn', onclick: () => { st.verComprador = true; desenhaComprador(); const i = blocoComprador.querySelector('input'); if (i) i.focus(); } }, '+ Informar comprador'));
+        return;
+      }
+      fill(blocoComprador,
+        h('div', { class: 'spread' }, h('b', null, 'Comprador'),
+          h('button', { type: 'button', class: 'btn ghost', style: 'min-height:32px;padding:0 8px', onclick: () => { st.verComprador = false; st.comprador = { tipo: 'PF' }; st.compradorId = null; desenhaComprador(); } }, 'Sem comprador')),
+        escolherDono(st.compradorId, x => { st.compradorId = x._id; Object.assign(st.comprador, { tipo: x.tipo, nome: x.nome, telefone: x.telefone || '', responsavel: x.responsavel || '' }); desenhaComprador(); }, 'vc-cadastro'),
+        camposDono(st.comprador, desenhaComprador, 'vc'),
+        h('div', { class: 'muted small' }, 'Quem já é proprietário (vendeu carro para a CARRU) pode ser escolhido aqui também: é o mesmo cadastro.'));
+    }
+    desenhaComprador();
+
     const lucroEl = h('div', { class: 'small muted', role: 'status' });
     const atualiza = () => {
       const partes = [];
@@ -125,7 +146,15 @@ function vendaBox(c, opts = {}) {
       if (st.comissao != null && st.comissao > st.valor) { toast('A comissão não pode ser maior que o valor da venda'); return; }
       const ds = st.comissao == null ? [] : RG.normalizarDestinos(destinos());
       if (RG.somaDestinos(ds) - (st.comissao || 0) > 0.009) { toast('A divisão entre as contas passou do valor da comissão'); return; }
-      close({ valorVenda: st.valor, comissao: st.comissao, custo: st.custo, destinos: ds });
+      const temComprador = st.verComprador && RG.temProprietario(st.comprador);
+      if (temComprador) { const erros = RG.validarProprietario(st.comprador); if (erros.length) { toast(erros[0] + ' do comprador'); return; } }
+      const fim = (compradorId, comprador) => close({ valorVenda: st.valor, comissao: st.comissao, custo: st.custo, destinos: ds, compradorId, comprador });
+      if (!temComprador) { fim(null, null); return; }
+      // grava (ou acha) o comprador no cadastro de pessoas e empresas
+      if (st.compradorId && RG.chaveProprietario(S.proprietarios.get(st.compradorId)) !== RG.chaveProprietario(st.comprador)) st.compradorId = null;
+      salvarProprietario(st.comprador, st.compradorId)
+        .then(id => fim(id, id ? RG.normalizarProprietario(S.proprietarios.get(id)) : RG.normalizarProprietario(st.comprador)))
+        .catch(e => toast(dbErro(e)));
     };
     const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(null); } },
       h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.correcao ? 'Corrigir valores da venda' : 'Registrar venda', style: 'max-height:calc(100dvh - 32px);overflow:auto', onsubmit: e => { e.preventDefault(); ok(); } },
@@ -134,6 +163,7 @@ function vendaBox(c, opts = {}) {
         campo('valor', opts.combo ? 'Valor total do combo (R$)' : 'Vendido por (R$)', !opts.combo && c && c.preco ? `Preço pedido: ${fmtR(c.preco)}` : null),
         campo('comissao', opts.combo ? 'Comissão total do combo (R$)' : 'Comissão recebida (R$)', 'O que a CARRU ganhou nesta venda.' + (!opts.combo && !opts.correcao && parseNum(c && c.comissao) != null ? ' Já veio preenchida com a comissão combinada do carro.' : '')),
         blocoDest,
+        blocoComprador,
         opts.combo ? null : campo('custo', 'Custo do carro (R$, opcional)', 'Só se a CARRU pagou ou investiu no carro. Em branco, o lucro não é calculado.'),
         lucroEl,
         h('div', { class: 'actions end' },
@@ -150,25 +180,28 @@ async function corrigirVenda(c) {
   const mov = RG.vendaAtualDoCarro(S.movs || [], c._id);
   const antes = mov ? { valorVenda: mov.valorVenda, comissao: mov.comissao, custo: mov.custo, destinos: mov.destinos || [] }
                     : { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, custo: c.custo, destinos: c.comissaoDestinos || [] };
-  const v = await vendaBox(c, { correcao: true, valor: antes.valorVenda, comissao: antes.comissao == null ? null : antes.comissao, custo: antes.custo == null ? null : antes.custo, destinos: antes.destinos });
+  const compAntes = compradorDoCarro(c);
+  const v = await vendaBox(c, { correcao: true, valor: antes.valorVenda, comissao: antes.comissao == null ? null : antes.comissao, custo: antes.custo == null ? null : antes.custo, destinos: antes.destinos, comprador: compAntes, compradorId: c.compradorId || null });
   if (!v) return;
   const mud = [];
   const cmp = (nome, a, b) => { a = parseNum(a); b = parseNum(b); if (a !== b) mud.push(`${nome}: ${a == null ? '—' : fmtN(a)} → ${b == null ? '—' : fmtN(b)}`); };
   cmp('vendido por', antes.valorVenda, v.valorVenda); cmp('comissão', antes.comissao, v.comissao); cmp('custo', antes.custo, v.custo);
   const dA = RG.textoDestinos(antes.destinos, fmtN), dB = RG.textoDestinos(v.destinos, fmtN);
   if (dA !== dB) mud.push(`divisão da comissão: ${dA || '—'} → ${dB || '—'}`);
+  const nA = RG.nomeProprietario(compAntes), nB = RG.nomeProprietario(v.comprador);
+  if (nA !== nB || (c.compradorId || null) !== (v.compradorId || null)) mud.push(`comprador: ${nA || '—'} → ${nB || '—'}`);
   if (!mud.length) { toast('Nenhum valor mudou'); return; }
   const conta = { destinos: v.destinos || [] };
   try {
     if (mov && mov._id) {
-      const novo = RG.ajustarVenda(mov, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo }, conta));
+      const novo = Object.assign(RG.ajustarVenda(mov, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo }, conta)), compradorNaVenda(v));
       delete novo._id;
       await S.db.collection('movimentos').doc(mov._id).set(JSON.parse(JSON.stringify(novo)));
     } else {
       // Carro vendido sem venda registrada nos relatórios: registra agora com os valores corrigidos
-      await registrarMov('venda', Object.assign({}, c, { valorVenda: v.valorVenda }), Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo, obs: 'Venda registrada ao corrigir os valores' }, conta));
+      await registrarMov('venda', Object.assign({}, c, { valorVenda: v.valorVenda }, compradorNoCarro(v)), Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo, obs: 'Venda registrada ao corrigir os valores' }, conta));
     }
-    await atualizar(c._id, Object.assign({ valorVenda: v.valorVenda, comissaoRecebida: v.comissao, custo: v.custo, historico: comHistorico(c, 'Valores da venda corrigidos: ' + mud.join('; ')) }, destinosNoCarro(v)));
+    await atualizar(c._id, Object.assign({ valorVenda: v.valorVenda, comissaoRecebida: v.comissao, custo: v.custo, historico: comHistorico(c, 'Venda corrigida: ' + mud.join('; ')) }, destinosNoCarro(v), compradorNoCarro(v)));
     toast('Venda corrigida. Relatórios atualizados.');
   } catch (e) { toast(dbErro(e)); }
 }
@@ -179,6 +212,58 @@ function carregarLib(src) {
 }
 const LIB_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
 const LIB_PDF = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'];
+// ---------- Baixar fotos e vídeos do carro ----------
+function midiaDoCarro(c) {
+  const n = i => String(i + 1).padStart(2, '0');
+  return [...(c.fotos || []).map((id, i) => ({ tipo: 'foto', id, url: blobUrl(id), nome: `foto ${n(i)}.jpg`, rotulo: `Foto ${i + 1}` })),
+    ...(c.videos || []).map((id, i) => ({ tipo: 'video', id, url: videoUrl(id), nome: `video ${n(i)}${(String(id).match(/\.\w+$/) || ['.mp4'])[0]}`, rotulo: `Vídeo ${i + 1}` }))];
+}
+// Primeiro busca os arquivos; depois oferece "Salvar no celular" (menu de compartilhar: no iPhone, "Salvar imagens/vídeo"
+// vai para o app Fotos) e "Baixar arquivos" (computador: um arquivo de cada vez na pasta Downloads).
+// O compartilhar precisa de um toque logo antes, por isso é um segundo botão depois que tudo foi baixado.
+function baixarMidia(lista, nomeBase) {
+  const base = String(nomeBase || 'carro').replace(/[\\/:*?"<>|]/g, '').trim() || 'carro';
+  const st = { prontos: [], erros: 0, fim: false };
+  const corpo = h('div', { class: 'stack' });
+  const fechar = () => ov.remove();
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov && st.fim) fechar(); } },
+    h('div', { class: 'dialog stack', style: 'max-width:440px' }, h('h3', null, lista.length === 1 ? 'Baixar arquivo' : `Baixar ${lista.length} arquivos`), corpo));
+  const arquivos = () => st.prontos.map(x => new File([x.blob], `${base} - ${x.nome}`, { type: x.blob.type || (/\.mov$/.test(x.nome) ? 'video/quicktime' : /\.(mp4|webm)$/.test(x.nome) ? 'video/mp4' : 'image/jpeg') }));
+  const podeCompartilhar = () => { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: arquivos() })); } catch { return false; } };
+  const salvarCelular = async () => {
+    try { await navigator.share({ files: arquivos() }); fechar(); }
+    catch (e) { if (e && e.name !== 'AbortError') toast('Não deu para abrir o compartilhar. Use "Baixar arquivos".'); }
+  };
+  const baixarTodos = async (btn) => {
+    btn.disabled = true;
+    for (const [i, f] of arquivos().entries()) { btn.textContent = `Baixando ${i + 1} de ${st.prontos.length}...`; baixarArquivo(f, f.name); await new Promise(r => setTimeout(r, 500)); }
+    btn.disabled = false; btn.textContent = 'Baixar de novo';
+    toast('Arquivos baixados');
+  };
+  const desenhar = (msg) => {
+    if (!st.fim) { fill(corpo, h('div', { class: 'notice info' }, msg), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { st.cancelado = true; fechar(); } }, 'Cancelar'))); return; }
+    const cel = podeCompartilhar();
+    fill(corpo,
+      st.prontos.length ? h('div', { class: 'notice good' }, `${st.prontos.length} ${st.prontos.length === 1 ? 'arquivo pronto' : 'arquivos prontos'}.` + (st.erros ? ` ${st.erros} não ${st.erros === 1 ? 'baixou' : 'baixaram'}.` : ''))
+        : h('div', { class: 'notice bad' }, 'Não consegui baixar os arquivos. Confira a internet e tente de novo.'),
+      cel ? h('div', { class: 'small muted' }, 'No celular, toque em "Salvar no celular" e escolha "Salvar imagens" (ou "Salvar vídeo") para ir para a galeria.') : null,
+      h('div', { class: 'actions' },
+        cel ? h('button', { class: 'btn primary', onclick: salvarCelular }, 'Salvar no celular') : null,
+        st.prontos.length ? h('button', { class: 'btn' + (cel ? '' : ' primary'), onclick: e => baixarTodos(e.currentTarget) }, 'Baixar arquivos') : null,
+        h('button', { class: 'btn', onclick: fechar }, 'Fechar')));
+  };
+  document.body.append(ov);
+  (async () => {
+    for (const [i, x] of lista.entries()) {
+      if (st.cancelado) return;
+      desenhar(`Preparando ${i + 1} de ${lista.length}...` + (/^video/.test(x.nome) ? ' (vídeos demoram mais)' : ''));
+      try { const r = await fetch(x.url); if (!r.ok) throw new Error(r.status); st.prontos.push({ nome: x.nome, blob: await r.blob() }); }
+      catch { st.erros++; }
+    }
+    st.fim = true; desenhar();
+  })();
+}
+
 function baixarArquivo(blob, nome) {
   const url = URL.createObjectURL(blob), a = h('a', { href: url, download: nome });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
@@ -191,6 +276,7 @@ function diffHistorico(antes, depois) {
   const txt = (k, nome, map) => { const a = antes[k] || '', b = depois[k] || ''; if (a !== b) out.push(`${nome}: ${(map ? map[a] : a) || '—'} → ${(map ? map[b] : b) || '—'}`); };
   num('preco', 'Preço'); num('fipe', 'FIPE'); num('km', 'KM'); num('vendeLojaPor', 'Vende na loja por'); num('promoDe', 'Promoção "de"'); num('custo', 'Custo'); num('comissao', 'Comissão combinada');
   txt('status', 'Situação', { disponivel: 'Disponível', reservado: 'Reservado', vendido: 'Vendido' });
+  if ((antes.placa || '') !== (depois.placa || '')) out.push(`Placa: ${antes.placa ? RG.formatarPlaca(antes.placa) : '—'} → ${depois.placa ? RG.formatarPlaca(depois.placa) : '—'}`);
   txt('estadoGeral', 'Estado', ESTADOS); txt('versao', 'Versão'); txt('ano', 'Ano'); txt('cor', 'Cor'); txt('cidade', 'Cidade'); txt('promoObs', 'Promoção');
   if ((antes.obsInterna || '') !== (depois.obsInterna || '')) out.push('Observação interna atualizada');   // o texto em si não vai para o histórico
   const da = RG.nomeProprietario(antes.proprietario), dd = RG.nomeProprietario(depois.proprietario);
@@ -199,6 +285,8 @@ function diffHistorico(antes, depois) {
   if (antes.estoque !== depois.estoque) out.push(`Movido para ${depois.estoque === 'loja' ? 'Loja' : 'Repasse'}`);
   const fa = (antes.fotos || []).length, fb = (depois.fotos || []).length;
   if (fa !== fb) out.push(`Fotos: ${fa} → ${fb}`); else if ((antes.fotos || [])[0] !== (depois.fotos || [])[0]) out.push('Foto de capa trocada');
+  const va = (antes.videos || []).length, vb = (depois.videos || []).length;
+  if (va !== vb) out.push(`Vídeos: ${va} → ${vb}`);
   if (((antes.textos || {}).paragrafo || '') !== ((depois.textos || {}).paragrafo || '')) out.push('Texto do estado do carro alterado');
   if ((antes.margemModo || 'auto') !== (depois.margemModo || 'auto')) out.push(`Margem no anúncio: ${{ auto: 'automática', sim: 'mostrar', nao: 'não mostrar' }[depois.margemModo || 'auto']}`);
   return out;
@@ -219,6 +307,11 @@ const rotuloDono = p => `${p.nome || 'Sem nome'} · ${p.tipo === 'PJ' ? 'Empresa
 // Dados atuais do dono do carro: o cadastro (se existir) ou a cópia guardada no carro
 const donoDoCarro = c => (c && c.proprietarioId && S.proprietarios.get(c.proprietarioId)) || (c && c.proprietario) || null;
 const carrosDoDono = id => [...S.cars.values()].filter(c => !c.deletadoEm && c.proprietarioId === id);
+// Comprador: a mesma pessoa/empresa pode ser proprietária de um carro e compradora de outro (um papel não anula o outro)
+const compradorDoCarro = c => (c && c.compradorId && S.proprietarios.get(c.compradorId)) || (c && c.comprador) || null;
+const carrosCompradosPor = id => [...S.cars.values()].filter(c => !c.deletadoEm && c.compradorId === id);
+const compradorNoCarro = v => ({ compradorId: (v && v.compradorId) || null, comprador: (v && v.comprador) || null });
+const compradorNaVenda = v => { const p = v && v.comprador; return { compradorId: (v && v.compradorId) || '', comprador: RG.nomeProprietario(p), compradorTipo: RG.nomeProprietario(p) ? RG.tipoProprietario(p) : '' }; };
 const linkWhats = tel => { const d = RG.soDigitos(tel); return d.length >= 10 ? 'https://wa.me/' + (d.length <= 11 ? '55' + d : d) : null; };
 
 // Campos do proprietário (formulário do carro e janela). Altera p direto; aoMudar redesenha quando troca PF/PJ.
@@ -297,6 +390,14 @@ async function propagarDono(id) {
   for (const m of S.movs.filter(m => m.proprietarioId === id && (m.proprietario !== snap.nome || m.proprietarioTipo !== snap.tipo))) {
     try { await S.db.collection('movimentos').doc(m._id).update({ proprietario: snap.nome, proprietarioTipo: snap.tipo }); m.proprietario = snap.nome; m.proprietarioTipo = snap.tipo; } catch {}
   }
+  // A mesma pessoa como compradora
+  for (const c of carrosCompradosPor(id)) {
+    if (JSON.stringify(c.comprador || null) === JSON.stringify(snap)) continue;
+    try { await colCarros().doc(c._id).update({ comprador: snap }); } catch {}
+  }
+  for (const m of S.movs.filter(m => m.compradorId === id && (m.comprador !== snap.nome || m.compradorTipo !== snap.tipo))) {
+    try { await S.db.collection('movimentos').doc(m._id).update({ comprador: snap.nome, compradorTipo: snap.tipo }); m.comprador = snap.nome; m.compradorTipo = snap.tipo; } catch {}
+  }
 }
 // Carro já vendido que ganhou (ou trocou de) dono: a venda passa a contar para ele nos relatórios
 async function donoNaVenda(carId, id) {
@@ -342,12 +443,28 @@ function donoBox(titulo, inicial, opts = {}) {
         opts.dica ? h('p', { class: 'muted small', style: 'margin:0' }, opts.dica) : null,
         corpo,
         h('div', { class: 'actions end' },
-          opts.remover ? h('button', { class: 'btn danger', type: 'button', onclick: () => fechar({ remover: true }) }, 'Tirar proprietário') : null,
+          opts.remover ? h('button', { class: 'btn danger', type: 'button', onclick: () => fechar({ remover: true }) }, opts.textoRemover || 'Tirar proprietário') : null,
           h('button', { class: 'btn', type: 'button', onclick: () => fechar(null) }, 'Cancelar'),
           h('button', { class: 'btn primary', type: 'submit' }, 'Salvar'))));
     document.body.append(ov);
     const primeiro = ov.querySelector('input'); if (primeiro) primeiro.focus();
   });
+}
+// Botão da tela do carro vendido: adicionar, trocar ou tirar o comprador (atualiza também a venda nos relatórios)
+async function editarCompradorDoCarro(c) {
+  const atual = compradorDoCarro(c);
+  const r = await donoBox(atual ? 'Comprador do carro' : 'Adicionar comprador', atual, { id: c.compradorId, remover: !!atual, textoRemover: 'Tirar comprador',
+    dica: 'Pode ser alguém que já está no cadastro como proprietário: é a mesma pessoa ou empresa.' });
+  if (!r) return;
+  try {
+    const id = r.remover ? null : await salvarProprietario(r.dados, r.id);
+    const snap = id ? RG.normalizarProprietario(S.proprietarios.get(id)) : null;
+    const antes = RG.nomeProprietario(atual), depois = RG.nomeProprietario(snap);
+    await atualizar(c._id, { compradorId: id, comprador: snap, historico: comHistorico(c, `Comprador: ${antes || '—'} → ${depois || '—'}`) });
+    const mv = RG.vendaAtualDoCarro(S.movs, c._id);
+    if (mv && mv._id) { const patch = compradorNaVenda({ compradorId: id, comprador: snap }); await S.db.collection('movimentos').doc(mv._id).update(patch); Object.assign(mv, patch); }
+    toast(r.remover ? 'Comprador retirado' : 'Comprador salvo');
+  } catch (e) { toast(dbErro(e)); }
 }
 // Botão da tela do carro: adicionar ou trocar o dono de um carro já cadastrado
 async function editarDonoDoCarro(c) {

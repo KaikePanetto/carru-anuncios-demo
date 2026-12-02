@@ -69,7 +69,9 @@ function stat(label, valor, nota, varPct) {
 }
 // Gráfico de barras de uma série (12 meses), com dica ao passar o dedo/mouse e rótulo só no maior e no último mês
 function graficoMeses(meses, campo) {
-  const W = 640, H = 230, L = 8, R = 8, T = 22, B = 26, ch = H - T - B, max = Math.max(1, ...meses.map(m => m[campo] || 0));
+  // No celular o gráfico é desenhado na largura da tela (sem encolher), para os números ficarem legíveis
+  const cel = window.innerWidth < 600;
+  const W = cel ? 340 : 640, H = cel ? 230 : 230, L = 4, R = 4, T = cel ? 26 : 22, B = cel ? 30 : 26, ch = H - T - B, max = Math.max(1, ...meses.map(m => m[campo] || 0));
   const slot = (W - L - R) / meses.length, bw = Math.min(34, slot * 0.6);
   const dinheiro = campo === 'faturamento' || campo === 'comissoes';
   const NOMES_GRAFICO = { faturamento: 'Faturamento', comissoes: 'Comissões', vendas: 'Vendas' };
@@ -79,19 +81,30 @@ function graficoMeses(meses, campo) {
   for (let i = 1; i <= 3; i++) { const y = T + ch - ch * i / 3; svg.append(el('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'grid' })); }
   svg.append(el('line', { x1: L, x2: W - R, y1: T + ch, y2: T + ch, class: 'axis' }));
   const tip = h('div', { class: 'tip', hidden: true });
+  // A caixinha fica sempre dentro do gráfico (no celular estreito ela saía pela direita e alargava a página)
+  const posicionar = i => {
+    const larg = wrap.clientWidth, lt = tip.offsetWidth;
+    const centro = (i + 0.5) / meses.length * larg;
+    tip.style.left = Math.max(0, Math.min(larg - lt, centro - lt / 2)) + 'px';
+  };
   const iMax = meses.reduce((b, m, i) => (m[campo] || 0) > (meses[b][campo] || 0) ? i : b, 0), iUlt = meses.length - 1;
   meses.forEach((m, i) => {
     const v = m[campo] || 0, hgt = v / max * ch, x = L + i * slot + (slot - bw) / 2, y = T + ch - hgt, r = Math.min(4, hgt, bw / 2);
     if (hgt > 0) svg.append(el('path', { d: `M${x},${T + ch} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${T + ch} Z`, class: 'bar' + (i === iUlt ? ' atual' : '') }));
-    const lab = el('text', { x: x + bw / 2, y: H - 8, class: 'lbl', 'text-anchor': 'middle' }); lab.textContent = m.rotulo; svg.append(lab);
-    if (v > 0 && (i === iMax || i === iUlt)) { const t = el('text', { x: x + bw / 2, y: y - 6, class: 'val', 'text-anchor': 'middle' }); t.textContent = fmtV(v); svg.append(t); }
+    const lab = el('text', { x: x + bw / 2, y: H - 8, class: 'lbl', 'text-anchor': 'middle' }); lab.textContent = cel ? String(m.rotulo).split('/')[0] : m.rotulo; svg.append(lab);
+    if (v > 0 && (i === iMax || i === iUlt)) { const borda = i === meses.length - 1 ? 'end' : i === 0 ? 'start' : 'middle';   // nas pontas, o valor não pode sair do gráfico
+      const t = el('text', { x: borda === 'end' ? x + bw : borda === 'start' ? x : x + bw / 2, y: y - 6, class: 'val', 'text-anchor': borda }); t.textContent = fmtV(v); svg.append(t); }
     const hit = el('rect', { x: L + i * slot, y: T, width: slot, height: ch + B - 4, class: 'hit', tabindex: 0, 'aria-label': `${m.rotulo}: ${dinheiro ? fmtR(v) : v + ' vendas'}` });
-    const mostra = () => { tip.hidden = false; fill(tip, h('b', null, RG.rotuloMes(m.chave, true)), h('div', null, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'} · ${fmtR(m.faturamento)}`), m.lucro != null ? h('div', null, 'Lucro ' + fmtR(m.lucro)) : null, h('div', { class: 'muted' }, `${m.entradas} ${m.entradas === 1 ? 'entrada' : 'entradas'}`)); tip.style.left = Math.min(78, Math.max(2, (i + 0.5) / meses.length * 100 - 10)) + '%'; };
+    const mostra = () => { tip.hidden = false; fill(tip, h('b', null, RG.rotuloMes(m.chave, true)), h('div', null, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'} · ${fmtR(m.faturamento)}`), m.lucro != null ? h('div', null, 'Lucro ' + fmtR(m.lucro)) : null, h('div', { class: 'muted' }, `${m.entradas} ${m.entradas === 1 ? 'entrada' : 'entradas'}`)); posicionar(i); };
     hit.addEventListener('mouseenter', mostra); hit.addEventListener('focus', mostra); hit.addEventListener('touchstart', mostra, { passive: true });
     hit.addEventListener('mouseleave', () => { tip.hidden = true; }); hit.addEventListener('blur', () => { tip.hidden = true; });
     svg.append(hit);
   });
-  return h('div', { class: 'chart-wrap' }, svg, tip);
+  const wrap = h('div', { class: 'chart-wrap' }, svg, tip);
+  // No celular não existe "tirar o mouse": tocar fora do gráfico fecha a caixinha
+  const fecharFora = e => { if (!wrap.isConnected) { document.removeEventListener('touchstart', fecharFora); return; } if (!wrap.contains(e.target)) tip.hidden = true; };
+  document.addEventListener('touchstart', fecharFora, { passive: true });
+  return wrap;
 }
 // Quanto da comissão foi para cada conta e o total em PF e PJ (r = resultado de RG.resumo ou relatório salvo)
 function blocoContas(r) {
@@ -117,6 +130,16 @@ function blocoDonos(r) {
     tabelaHTML([{ nome: 'Proprietário', v: x => x.id && S.proprietarios.has(x.id) ? h('a', { href: '#', onclick: e => { e.preventDefault(); go('proprietario', { donoId: x.id }); } }, x.nome) : x.nome },
       { nome: 'Tipo', v: x => x.tipo === 'PJ' ? 'Empresa' : 'Pessoa física' }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) },
       { nome: 'Valor vendido', num: true, v: x => fmtR(x.faturamento) }, { nome: 'Comissões', num: true, v: x => fmtR(x.comissoes) }], lista, 'Nenhuma venda com proprietário informado no período.'));
+}
+// Vendas por comprador (mesmo cadastro de pessoas e empresas dos proprietários)
+function blocoCompradores(r) {
+  const lista = r.porComprador || [], sem = r.semComprador;
+  if (!r.vendas) return h('div', { class: 'small muted' }, 'Nenhuma venda no período.');
+  return h('div', { class: 'stack' },
+    sem && sem.vendas ? h('div', { class: 'small muted' }, `${fmtN(sem.vendas)} ${sem.vendas === 1 ? 'venda está' : 'vendas estão'} sem comprador informado. Abra o carro vendido e toque em "Adicionar comprador".`) : null,
+    tabelaHTML([{ nome: 'Comprador', v: x => x.id && S.proprietarios.has(x.id) ? h('a', { href: '#', onclick: e => { e.preventDefault(); go('proprietario', { donoId: x.id }); } }, x.nome) : x.nome },
+      { nome: 'Tipo', v: x => x.tipo === 'PJ' ? 'Empresa' : 'Pessoa física' }, { nome: 'Compras', num: true, v: x => fmtN(x.vendas) },
+      { nome: 'Valor comprado', num: true, v: x => fmtR(x.faturamento) }, { nome: 'Comissões', num: true, v: x => fmtR(x.comissoes) }], lista, 'Nenhuma venda com comprador informado no período.'));
 }
 function tabelaHTML(colunas, linhas, vazio) {
   if (!linhas.length) return h('div', { class: 'small muted' }, vazio || 'Nada por aqui ainda.');
@@ -191,6 +214,7 @@ function vRelatorios() {
           tabelaHTML([{ nome: 'Mês', v: m => RG.rotuloMes(m.chave, true) }, { nome: 'Vendas', num: true, v: m => fmtN(m.vendas) }, { nome: 'Faturamento', num: true, v: m => fmtR(m.faturamento) }, { nome: 'Comissões', num: true, v: m => m.comissoes == null ? '—' : fmtR(m.comissoes) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Entradas', num: true, v: m => fmtN(m.entradas) }], meses.slice().reverse()))),
       h('section', { class: 'card stack' }, h('h3', null, 'Comissões por conta no período'), blocoContas(r)),
       h('section', { class: 'card stack' }, h('h3', null, 'Vendas por proprietário no período'), blocoDonos(r)),
+      h('section', { class: 'card stack' }, h('h3', null, 'Vendas por comprador no período'), blocoCompradores(r)),
       h('div', { class: 'grid2', style: 'align-items:start' },
         h('section', { class: 'card stack' }, h('h3', null, 'Mais vendidos no período'),
           tabelaHTML([{ nome: 'Carro', v: x => x.nome }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) }, { nome: 'Faturamento', num: true, v: x => fmtR(x.faturamento) }], RG.ranking(r.lista, 'carro'), 'Nenhuma venda no período.'),

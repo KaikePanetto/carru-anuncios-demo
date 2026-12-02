@@ -204,6 +204,35 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .photo .cover { position: absolute; left: 6px; top: 6px; background: var(--accent); color: var(--accent-ink); font-size: .65rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; letter-spacing: .04em }
 .photo .ops { display: flex; gap: 3px; margin-top: 5px }
 .photo .ops button { flex: 1; min-height: 32px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; font-size: .75rem; font-weight: 700; cursor: pointer; padding: 0 4px }
+.photos.ordenar { flex-wrap: wrap; overflow: visible }
+.photos.ordenar .photo { cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+.photos.ordenar img, .photos.ordenar video { -webkit-user-drag: none; pointer-events: none }
+.photos.ordenar.em-arraste .photo { cursor: grabbing }
+/* lugar vazio onde a foto vai cair, e a cópia que segue o dedo */
+.photo.lugar { opacity: .28; outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: 10px }
+.photo.fantasma { box-shadow: 0 14px 34px rgba(17, 12, 46, .35); border-radius: 10px; cursor: grabbing; will-change: transform; background: var(--surface) }
+.photo.fantasma .ops { display: none }
+/* Miniatura de vídeo: travada no tamanho das fotos (100x100), com borda colorida e etiqueta VÍDEO */
+.video-mini-btn { position: relative; display: block; flex: none; box-sizing: border-box; width: 100px; height: 100px; min-height: 0; padding: 0; margin: 0; border: 3px solid var(--accent); border-radius: 10px; overflow: hidden; background: #000; cursor: pointer; line-height: 0 }
+.video-mini-btn video, .video-mini-btn img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; display: block; pointer-events: none; border-radius: 0; background: #000 }
+.video-mini-btn .play { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; display: grid; place-items: center; font-size: .85rem; line-height: 1; padding-left: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85) }
+.video-mini-btn .tag-video { position: absolute; left: 4px; top: 4px; background: var(--accent); color: var(--accent-ink); font-size: .62rem; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 999px; letter-spacing: .04em }
+.video-mini-btn:hover .play, .video-mini-btn:focus-visible .play { background: var(--accent); color: var(--accent-ink) }
+.hero-wrap { position: relative }
+.hero-videos { position: absolute; left: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 7px; border: 0; border-radius: 999px; background: rgba(17, 12, 46, .85); color: #fff; font-weight: 800; font-size: .9rem; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .3) }
+.hero-videos .play { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: .7rem; padding-left: 2px }
+.hero-videos:hover { background: rgba(17, 12, 46, .92) }
+/* Área fixa para foto e vídeo: a janela fica do mesmo tamanho ao passar de um para o outro */
+.midia-palco { height: min(70vh, 640px); background: #0d0b12; border-radius: 10px; overflow: hidden; touch-action: pan-y }
+.viewer .midia-palco img, .viewer .midia-palco video { width: 100%; height: 100%; object-fit: contain; background: transparent; border-radius: 0; display: block; max-height: none }
+.midia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 60vh; overflow-y: auto; padding: 2px }
+.midia-item { position: relative; aspect-ratio: 1; padding: 0; border: 3px solid transparent; border-radius: 12px; overflow: hidden; background: #000; cursor: pointer }
+.midia-item img, .midia-item video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none }
+.midia-item .play { position: absolute; left: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; display: grid; place-items: center; font-size: .7rem; padding-left: 2px }
+.midia-item .marca { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, .35); color: transparent; display: grid; place-items: center; font-weight: 900; font-size: .85rem }
+.midia-item.sel { border-color: var(--accent) }
+.midia-item.sel img, .midia-item.sel video { opacity: .75 }
+.midia-item.sel .marca { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
 .hero-photo { width: 100%; aspect-ratio: 4 / 3; max-height: 440px; object-fit: cover; border-radius: .75rem; background: var(--brand-soft); display: block; cursor: zoom-in; box-shadow: var(--shadow) }
 
 /* Textos */
@@ -267,7 +296,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 700 }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
 /* Relatórios */
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px }
-@media (max-width: 480px) { .stats { grid-template-columns: 1fr 1fr; gap: 8px } .stat { padding: 10px 11px } .stat-v { font-size: 1.05rem } }
+@media (max-width: 480px) { .stats { grid-template-columns: 1fr 1fr; gap: 8px } .stat { padding: 12px 12px } .stat-l { font-size: .88rem } .stat-v { font-size: 1.3rem } .stat-n { font-size: .85rem } }
 .stat { background: var(--surface); border-radius: .75rem; padding: 12px 14px; box-shadow: var(--shadow); display: grid; gap: 2px; align-content: start }
 .stat-l { font-size: .78rem; color: var(--muted); font-weight: 600 }
 .stat-v { font-size: 1.35rem; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere }
@@ -278,8 +307,9 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 700 }
 .chart .bar { fill: var(--accent) } .chart .bar.atual { fill: var(--brand-strong) }
 .chart .grid { stroke: var(--line); stroke-width: 1 } .chart .axis { stroke: var(--muted); stroke-opacity: .35; stroke-width: 1 }
 .chart .lbl { fill: var(--muted); font-size: 11px } .chart .val { fill: var(--ink); font-size: 11px; font-weight: 700 }
+@media (max-width: 599px) { .chart .lbl { font-size: 13px; font-weight: 600 } .chart .val { font-size: 14px; font-weight: 800 } .tip { font-size: .92rem; padding: 10px 12px } }
 .chart .hit { fill: transparent; cursor: pointer; outline: none } .chart .hit:hover, .chart .hit:focus { fill: var(--ink); fill-opacity: .05 }
-.tip { position: absolute; top: 0; background: var(--surface); color: var(--ink); border-radius: 8px; padding: 8px 10px; font-size: .8rem; box-shadow: var(--shadow-hover); pointer-events: none; min-width: 150px; z-index: 2 }
+.tip { position: absolute; top: 0; background: var(--surface); color: var(--ink); border-radius: 8px; padding: 8px 10px; font-size: .8rem; box-shadow: var(--shadow-hover); pointer-events: none; min-width: 150px; max-width: min(240px, 100%); box-sizing: border-box; z-index: 2 }
 .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch }
 .tbl { width: 100%; border-collapse: collapse; font-size: .86rem }
 .tbl th { text-align: left; font-size: .74rem; color: var(--muted); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap }
@@ -295,3 +325,12 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 700 }
 .dono-item .name { font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere }
 label.check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--line); cursor: pointer }
 label.check input { margin-top: 3px; width: 18px; height: 18px; flex: none }
+
+/* Prints para a IA ler (telas/formulario.js) */
+.prints { display: flex; gap: 8px; flex-wrap: wrap }
+.print { position: relative; width: 84px; height: 110px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--surface) }
+.print img { width: 100%; height: 100%; object-fit: cover; object-position: top }
+.print-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: 1rem; line-height: 1; cursor: pointer }
+
+/* Proteção: nenhum elemento pode deixar a página mais larga que a tela do celular */
+html, body { max-width: 100%; overflow-x: clip }
