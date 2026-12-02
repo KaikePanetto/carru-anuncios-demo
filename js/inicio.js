@@ -23,6 +23,10 @@ render();
     S.combos = new Map(snap.docs.map(d => [d.id, Object.assign({ _id: d.id }, d.data())]));
     if (S.view === 'combo' && !document.activeElement?.closest('input, textarea')) render();
   }, () => {});
+  db.collection('proprietarios').onSnapshot(snap => {
+    S.proprietarios = new Map(snap.docs.map(d => [d.id, Object.assign({ _id: d.id }, d.data())]));
+    if (['proprietarios', 'proprietario', 'carro'].includes(S.view) && !document.activeElement?.closest('input, textarea, select')) render();
+  }, () => {});
   // Movimentações e relatórios salvos (alimentam a tela de Relatórios)
   const telaUsa = () => S.view === 'relatorios' && !document.activeElement?.closest('input, textarea, select');
   db.collection('movimentos').onSnapshot(snap => {

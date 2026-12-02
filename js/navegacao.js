@@ -8,12 +8,12 @@ function navKey() {
     const c = S.view === 'carro' ? S.cars.get(S.carId) : (S.view === 'estoque' ? null : S.draft && S.draft.data);
     return (c ? c.estoque : S.estoque) === 'loja' ? 'loja' : 'repasse';
   }
-  return S.view;
+  return S.view === 'proprietario' ? 'proprietarios' : S.view;
 }
 // Histórico do navegador: cada tela vira uma entrada, então a seta "voltar" volta para a tela anterior
 // em vez de sair do site. opts.replace troca a entrada atual (ex.: depois de salvar um formulário).
-const navState = () => ({ carru: 1, view: S.view, carId: S.carId || null, estoque: S.estoque, tab: S.tab || null });
-const mesmaTela = (a, b) => !!a && !!b && a.view === b.view && a.carId === b.carId && a.estoque === b.estoque;
+const navState = () => ({ carru: 1, view: S.view, carId: S.carId || null, estoque: S.estoque, tab: S.tab || null, donoId: S.donoId || null });
+const mesmaTela = (a, b) => !!a && !!b && a.view === b.view && a.carId === b.carId && a.estoque === b.estoque && (a.donoId || null) === (b.donoId || null);
 function go(view, extra, opts) {
   S.view = view;
   Object.assign(S, extra || {});
@@ -24,7 +24,7 @@ function go(view, extra, opts) {
   }
   const k = navKey();
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.go === k ? 'page' : 'false'));
-  document.querySelectorAll('#tabbar button').forEach(b => b.setAttribute('aria-current', (b.dataset.go === k || (b.dataset.go === 'mais' && (k === 'lixeira' || k === 'config' || k === 'relatorios'))) ? 'page' : 'false'));
+  document.querySelectorAll('#tabbar button').forEach(b => b.setAttribute('aria-current', (b.dataset.go === k || (b.dataset.go === 'mais' && ['lixeira', 'config', 'relatorios', 'proprietarios', 'proprietario'].includes(k))) ? 'page' : 'false'));
   render();
   window.scrollTo(0, 0);
 }
@@ -35,6 +35,7 @@ function abrirMais() {
   const ov = h('div', { class: 'overlay', onclick: close });
   const sh = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mais opções' },
     item('relatorios', 'Relatórios', 'M4 20V10M10 20V4M16 20v-7M22 20H2'),
+    item('proprietarios', 'Proprietários', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8'),
     item('lixeira', 'Lixeira', 'M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3'),
     item('config', 'Configurações', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'),
     h('button', { class: 'btn ghost', style: 'justify-content:center', onclick: close }, 'Fechar'));
@@ -63,7 +64,7 @@ window.addEventListener('popstate', e => {
   if (!st || !st.carru) { go('estoque', null, { replace: true }); return; }
   // Formulário já salvo ou cancelado: não dá para reabrir pelo histórico.
   if ((st.view === 'novo' || st.view === 'editar') && !S.draft) { go(st.carId ? 'carro' : 'estoque', { carId: st.carId, estoque: st.estoque }, { replace: true }); return; }
-  go(st.view, { carId: st.carId, estoque: st.estoque, tab: st.tab }, { fromHistory: true });
+  go(st.view, { carId: st.carId, estoque: st.estoque, tab: st.tab, donoId: st.donoId || S.donoId }, { fromHistory: true });
 });
 
 function render() {

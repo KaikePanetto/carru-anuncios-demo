@@ -7,6 +7,8 @@
 const { normTxt, semRepetir } = RG;
 function textoGrupo(c) {
   const L = [];
+  const reduziu = (c.reduzirRestante || 0) > 0;
+  if (reduziu) L.push('*REDUZIU*', '');   // chamada no topo quando o preço baixou
   L.push(`*${up(titulo(c))}*`);
   if (c.versao) L.push(c.versao);
   L.push('');
@@ -23,7 +25,7 @@ function textoGrupo(c) {
   L.push(...semRepetir(desc));
   L.push('');
   if (c.fipe) L.push(`*FIPE*: ${fmtR(c.fipe)}`);
-  if (c.preco) L.push(`*PREÇO:* ${fmtR(c.preco)}` + ((c.reduzirRestante || 0) > 0 ? ' *(REDUZIU)*' : ''));
+  if (c.preco) L.push(`*PREÇO:* ${fmtR(c.preco)}` + (reduziu ? ' *(REDUZIU)*' : ''));
   if (mostraMargem(c)) L.push(`*MARGEM:* ${fmtR(margem(c).valor)}`);
   L.push('');
   L.push(`_${S.cfg.aviso}_`);

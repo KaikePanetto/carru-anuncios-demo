@@ -47,34 +47,130 @@ async function registrarMov(tipo, c, extra = {}) {
   try { await S.db.collection('movimentos').doc(id).set(m); }
   catch (e) { toast('Atenção: não consegui registrar esta movimentação no relatório'); }
 }
-// Janela da venda: pergunta o valor real e o custo (os dois ficam só nos relatórios, nunca no anúncio nem na IA)
+// ---------- Contas da comissão (PF / PJ) ----------
+// Cada conta: { id, nome, tipo: 'PF'|'PJ', pct } — pct é a divisão padrão (% da comissão que vai para ela)
+const contasComissao = () => (Array.isArray(S.cfg.contas) && S.cfg.contas.length ? S.cfg.contas : DEFAULT_CFG.contas).filter(x => x && x.id);
+const contaPorId = id => contasComissao().find(x => x.id === id) || null;
+const rotuloConta = x => x ? `${x.nome}${x.tipo ? ' (' + x.tipo + ')' : ''}` : '';
+const textoDestinosR = ds => RG.textoDestinos(ds, fmtR);
+// Destinos guardados no carro (para mostrar na tela do carro vendido)
+const destinosNoCarro = v => ({ comissaoDestinos: v && v.destinos && v.destinos.length ? v.destinos : null });
+
+// Janela da venda: pergunta o valor real, a comissão, para quais contas ela vai e o custo
+// (ficam só nos relatórios, nunca no anúncio nem na IA)
+// opts: { combo: 'nome', valor, comissao, custo, destinos (valores iniciais), correcao: true (corrigir venda já feita) }
 function vendaBox(c, opts = {}) {
   return new Promise(res => {
-    const st = { valor: opts.valor != null ? opts.valor : parseNum(c && c.preco), custo: opts.combo ? null : parseNum(c && c.custo) };
+    const ini = (k, carro) => opts[k] !== undefined ? parseNum(opts[k]) : carro;
+    const contas = contasComissao();
+    const st = {
+      valor: ini('valor', parseNum(c && c.preco)),
+      comissao: ini('comissao', opts.combo ? null : parseNum(c && c.comissao)),
+      custo: ini('custo', opts.combo ? null : parseNum(c && c.custo)),
+      dest: {},              // contaId -> valor
+      mexeu: !!(opts.destinos && opts.destinos.length)   // o usuário (ou a venda corrigida) já definiu a divisão
+    };
+    const aplicarDestinos = ds => { st.dest = {}; for (const d of RG.normalizarDestinos(ds)) st.dest[d.contaId] = d.valor; };
+    aplicarDestinos(opts.destinos && opts.destinos.length ? opts.destinos : RG.distribuirComissao(st.comissao, contas));
+    const destinos = () => contas.map(x => ({ contaId: x.id, nome: x.nome, tipo: x.tipo, valor: st.dest[x.id] })).filter(d => parseNum(d.valor) > 0);
+
+    // ---- bloco "Para onde vai a comissão" ----
+    const blocoDest = h('div', { class: 'card stack', style: 'padding:12px' });
+    const statusDest = h('div', { class: 'small', role: 'status' });
+    const inputsDest = {};
+    function atualizaDest() {
+      const tot = Math.round(destinos().reduce((a, d) => a + parseNum(d.valor), 0) * 100) / 100;
+      if (st.comissao == null) { statusDest.className = 'small muted'; statusDest.textContent = 'Informe a comissão acima para dividir entre as contas.'; return; }
+      const falta = Math.round((st.comissao - tot) * 100) / 100;
+      statusDest.className = 'small ' + (falta < 0 ? 'notice bad' : falta > 0 ? 'notice warn' : 'notice good');
+      statusDest.textContent = falta === 0 ? `Comissão toda distribuída (${fmtR(tot)}).`
+        : falta > 0 ? `Distribuído ${fmtR(tot)} de ${fmtR(st.comissao)}. Falta ${fmtR(falta)} (fica como "sem conta" no relatório).`
+        : `A divisão passou da comissão em ${fmtR(-falta)}. Ajuste os valores.`;
+    }
+    function redistribuir() {
+      aplicarDestinos(RG.distribuirComissao(st.comissao, contas));
+      for (const x of contas) if (inputsDest[x.id]) inputsDest[x.id].value = st.dest[x.id] ? fmtN(st.dest[x.id]) : '';
+      atualizaDest();
+    }
+    const temPadrao = contas.some(x => parseNum(x.pct) > 0);
+    fill(blocoDest,
+      h('div', { class: 'spread' }, h('b', null, 'Para onde vai a comissão'),
+        temPadrao ? h('button', { type: 'button', class: 'btn ghost', style: 'min-height:32px;padding:0 8px', onclick: () => { st.mexeu = false; redistribuir(); } }, 'Usar divisão padrão') : null),
+      h('div', { class: 'grid2' }, contas.map(x => h('div', { class: 'field' },
+        h('label', { for: 'v-dest-' + x.id }, rotuloConta(x) + (parseNum(x.pct) > 0 ? ` · padrão ${fmtN(x.pct)}%` : '')),
+        inputsDest[x.id] = h('input', { id: 'v-dest-' + x.id, type: 'text', inputmode: 'numeric', placeholder: '0', value: st.dest[x.id] ? fmtN(st.dest[x.id]) : '',
+          oninput: e => { st.dest[x.id] = parseNum(e.target.value); st.mexeu = true; atualizaDest(); },
+          onblur: e => { if (st.dest[x.id] != null) e.target.value = fmtN(st.dest[x.id]); } })))),
+      statusDest,
+      h('div', { class: 'muted small' }, 'As contas (PF ou PJ) e a divisão padrão ficam em Configurações → Contas da comissão.'));
+
     const lucroEl = h('div', { class: 'small muted', role: 'status' });
     const atualiza = () => {
+      const partes = [];
+      if (st.comissao != null) partes.push(`Comissão: ${fmtR(st.comissao)}` + (st.valor ? ` (${(st.comissao / st.valor * 100).toFixed(1).replace('.', ',')}% do valor vendido)` : ''));
       const l = st.valor != null && st.custo != null ? st.valor - st.custo : null;
-      lucroEl.textContent = l == null ? (opts.combo ? 'O valor será dividido entre os carros na proporção do preço de cada um. O custo de cada carro vem do cadastro.' : 'Informe o custo para o relatório calcular o lucro.') : `Lucro desta venda: ${fmtR(l)}`;
+      if (l != null) partes.push(`Lucro: ${fmtR(l)}`);
+      lucroEl.textContent = opts.combo
+        ? 'O valor e a comissão (com a mesma divisão entre as contas) serão divididos entre os carros na proporção do preço de cada um. O custo de cada carro vem do cadastro.'
+        : partes.length ? partes.join(' · ') : 'Informe a comissão para o relatório mostrar quanto a CARRU ganhou.';
     };
     const campo = (k, label, hint) => h('div', { class: 'field' }, h('label', { for: 'v-' + k }, label),
-      h('input', { id: 'v-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]), oninput: e => { st[k] = parseNum(e.target.value); atualiza(); }, onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
+      h('input', { id: 'v-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]),
+        oninput: e => { st[k] = parseNum(e.target.value); if (k === 'comissao' && !st.mexeu) redistribuir(); else if (k === 'comissao') atualizaDest(); atualiza(); },
+        onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
       hint ? h('div', { class: 'muted small' }, hint) : null);
     const close = v => { ov.remove(); res(v); };
-    const ok = () => { if (st.valor == null || st.valor <= 0) { toast('Informe o valor da venda'); return; } close({ valorVenda: st.valor, custo: st.custo }); };
+    const ok = () => {
+      if (st.valor == null || st.valor <= 0) { toast('Informe o valor da venda'); return; }
+      if (st.comissao != null && st.comissao > st.valor) { toast('A comissão não pode ser maior que o valor da venda'); return; }
+      const ds = st.comissao == null ? [] : RG.normalizarDestinos(destinos());
+      if (RG.somaDestinos(ds) - (st.comissao || 0) > 0.009) { toast('A divisão entre as contas passou do valor da comissão'); return; }
+      close({ valorVenda: st.valor, comissao: st.comissao, custo: st.custo, destinos: ds });
+    };
     const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(null); } },
-      h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Registrar venda', onsubmit: e => { e.preventDefault(); ok(); } },
-        h('h2', null, opts.combo ? `Combo "${opts.combo}" vendido` : `${titulo(c)} vendido`),
-        h('p', { class: 'muted small', style: 'margin:0' }, 'Esses valores vão para os relatórios e a planilha. Não aparecem em anúncios.'),
+      h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.correcao ? 'Corrigir valores da venda' : 'Registrar venda', style: 'max-height:calc(100dvh - 32px);overflow:auto', onsubmit: e => { e.preventDefault(); ok(); } },
+        h('h2', null, opts.correcao ? 'Corrigir valores da venda' : opts.combo ? `Combo "${opts.combo}" vendido` : `${titulo(c)} vendido`),
+        h('p', { class: 'muted small', style: 'margin:0' }, (opts.correcao ? `${titulo(c)}. Os relatórios e a planilha são recalculados com os valores novos. ` : '') + 'Esses valores não aparecem em anúncios.'),
         campo('valor', opts.combo ? 'Valor total do combo (R$)' : 'Vendido por (R$)', !opts.combo && c && c.preco ? `Preço pedido: ${fmtR(c.preco)}` : null),
-        opts.combo ? null : campo('custo', 'Custo do carro (R$, opcional)', 'Quanto vocês pagaram ou investiram. Em branco, o lucro não é calculado.'),
+        campo('comissao', opts.combo ? 'Comissão total do combo (R$)' : 'Comissão recebida (R$)', 'O que a CARRU ganhou nesta venda.' + (!opts.combo && !opts.correcao && parseNum(c && c.comissao) != null ? ' Já veio preenchida com a comissão combinada do carro.' : '')),
+        blocoDest,
+        opts.combo ? null : campo('custo', 'Custo do carro (R$, opcional)', 'Só se a CARRU pagou ou investiu no carro. Em branco, o lucro não é calculado.'),
         lucroEl,
         h('div', { class: 'actions end' },
           h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, 'Cancelar'),
-          h('button', { type: 'submit', class: 'btn primary' }, 'Confirmar venda'))));
-    atualiza();
+          h('button', { type: 'submit', class: 'btn primary' }, opts.correcao ? 'Salvar correção' : 'Confirmar venda'))));
+    atualiza(); atualizaDest();
     document.body.append(ov);
     const i = ov.querySelector('input'); i.focus(); i.select();
   });
+}
+// Corrige valor de venda, comissão e custo de um carro já vendido.
+// Atualiza a venda registrada (relatórios, planilha e Excel recalculam sozinhos), o carro e o histórico.
+async function corrigirVenda(c) {
+  const mov = RG.vendaAtualDoCarro(S.movs || [], c._id);
+  const antes = mov ? { valorVenda: mov.valorVenda, comissao: mov.comissao, custo: mov.custo, destinos: mov.destinos || [] }
+                    : { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, custo: c.custo, destinos: c.comissaoDestinos || [] };
+  const v = await vendaBox(c, { correcao: true, valor: antes.valorVenda, comissao: antes.comissao == null ? null : antes.comissao, custo: antes.custo == null ? null : antes.custo, destinos: antes.destinos });
+  if (!v) return;
+  const mud = [];
+  const cmp = (nome, a, b) => { a = parseNum(a); b = parseNum(b); if (a !== b) mud.push(`${nome}: ${a == null ? '—' : fmtN(a)} → ${b == null ? '—' : fmtN(b)}`); };
+  cmp('vendido por', antes.valorVenda, v.valorVenda); cmp('comissão', antes.comissao, v.comissao); cmp('custo', antes.custo, v.custo);
+  const dA = RG.textoDestinos(antes.destinos, fmtN), dB = RG.textoDestinos(v.destinos, fmtN);
+  if (dA !== dB) mud.push(`divisão da comissão: ${dA || '—'} → ${dB || '—'}`);
+  if (!mud.length) { toast('Nenhum valor mudou'); return; }
+  const conta = { destinos: v.destinos || [] };
+  try {
+    if (mov && mov._id) {
+      const novo = RG.ajustarVenda(mov, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo }, conta));
+      delete novo._id;
+      await S.db.collection('movimentos').doc(mov._id).set(JSON.parse(JSON.stringify(novo)));
+    } else {
+      // Carro vendido sem venda registrada nos relatórios: registra agora com os valores corrigidos
+      await registrarMov('venda', Object.assign({}, c, { valorVenda: v.valorVenda }), Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo, obs: 'Venda registrada ao corrigir os valores' }, conta));
+    }
+    await atualizar(c._id, Object.assign({ valorVenda: v.valorVenda, comissaoRecebida: v.comissao, custo: v.custo, historico: comHistorico(c, 'Valores da venda corrigidos: ' + mud.join('; ')) }, destinosNoCarro(v)));
+    toast('Venda corrigida. Relatórios atualizados.');
+  } catch (e) { toast(dbErro(e)); }
 }
 // Carrega uma biblioteca externa só quando precisa (Excel e PDF)
 const libs = {};
@@ -93,9 +189,12 @@ function diffHistorico(antes, depois) {
   const out = [];
   const num = (k, nome) => { const a = parseNum(antes[k]), b = parseNum(depois[k]); if (a !== b && (a || b)) out.push(`${nome}: ${a ? fmtN(a) : '—'} → ${b ? fmtN(b) : '—'}` + (k === 'preco' && a && b ? (b < a ? ' (reduziu)' : ' (aumentou)') : '')); };
   const txt = (k, nome, map) => { const a = antes[k] || '', b = depois[k] || ''; if (a !== b) out.push(`${nome}: ${(map ? map[a] : a) || '—'} → ${(map ? map[b] : b) || '—'}`); };
-  num('preco', 'Preço'); num('fipe', 'FIPE'); num('km', 'KM'); num('vendeLojaPor', 'Vende na loja por'); num('promoDe', 'Promoção "de"'); num('custo', 'Custo');
+  num('preco', 'Preço'); num('fipe', 'FIPE'); num('km', 'KM'); num('vendeLojaPor', 'Vende na loja por'); num('promoDe', 'Promoção "de"'); num('custo', 'Custo'); num('comissao', 'Comissão combinada');
   txt('status', 'Situação', { disponivel: 'Disponível', reservado: 'Reservado', vendido: 'Vendido' });
   txt('estadoGeral', 'Estado', ESTADOS); txt('versao', 'Versão'); txt('ano', 'Ano'); txt('cor', 'Cor'); txt('cidade', 'Cidade'); txt('promoObs', 'Promoção');
+  if ((antes.obsInterna || '') !== (depois.obsInterna || '')) out.push('Observação interna atualizada');   // o texto em si não vai para o histórico
+  const da = RG.nomeProprietario(antes.proprietario), dd = RG.nomeProprietario(depois.proprietario);
+  if (da !== dd) out.push(`Proprietário: ${da || '—'} → ${dd || '—'}`);
   if (!!antes.soCombo !== !!depois.soCombo) out.push(depois.soCombo ? 'Marcado como "só vende em combo"' : 'Liberado para venda individual');
   if (antes.estoque !== depois.estoque) out.push(`Movido para ${depois.estoque === 'loja' ? 'Loja' : 'Repasse'}`);
   const fa = (antes.fotos || []).length, fb = (depois.fotos || []).length;
@@ -109,4 +208,155 @@ function dbErro(e) {
   if (e && e.code === 'invalid_argument') return 'Não consegui salvar. Sua sessão pode ter expirado: saia e entre de novo.';
   if (e && e.code === 'no_db') return 'Sem conexão com o banco de dados. Verifique a internet e tente de novo.';
   return 'Não consegui salvar agora. Verifique a internet e tente de novo.';
+}
+
+// ---------- Proprietários (pessoas e empresas donas dos carros) ----------
+// Cadastro na coleção 'proprietarios' (S.proprietarios). O carro guarda proprietarioId + uma cópia (proprietario).
+// Ficam só no app (com login): nunca vão para a IA, anúncios ou planilha ao vivo.
+const colDonos = () => S.db.collection('proprietarios');
+const listaDonos = () => [...S.proprietarios.values()].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+const rotuloDono = p => `${p.nome || 'Sem nome'} · ${p.tipo === 'PJ' ? 'Empresa' : 'Pessoa física'}` + (p.telefone ? ' · ' + p.telefone : '');
+// Dados atuais do dono do carro: o cadastro (se existir) ou a cópia guardada no carro
+const donoDoCarro = c => (c && c.proprietarioId && S.proprietarios.get(c.proprietarioId)) || (c && c.proprietario) || null;
+const carrosDoDono = id => [...S.cars.values()].filter(c => !c.deletadoEm && c.proprietarioId === id);
+const linkWhats = tel => { const d = RG.soDigitos(tel); return d.length >= 10 ? 'https://wa.me/' + (d.length <= 11 ? '55' + d : d) : null; };
+
+// Campos do proprietário (formulário do carro e janela). Altera p direto; aoMudar redesenha quando troca PF/PJ.
+function camposDono(p, aoMudar, prefixo = 'p') {
+  const pj = p.tipo === 'PJ';
+  const campo = (k, label, ph, tel) => h('div', { class: 'field' }, h('label', { for: prefixo + '-' + k }, label),
+    h('input', { id: prefixo + '-' + k, type: tel ? 'tel' : 'text', inputmode: tel ? 'tel' : null, autocomplete: 'off', value: p[k] || '', placeholder: ph,
+      oninput: e => { p[k] = e.target.value; },
+      onblur: e => { if (tel && p[k]) { p[k] = RG.formatarTelefone(p[k]); e.target.value = p[k]; } } }));
+  return h('div', { class: 'stack' },
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Pessoa física ou empresa' },
+      ...[['PF', 'Pessoa física'], ['PJ', 'Empresa (PJ)']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String((p.tipo || 'PF') === v),
+        onclick: () => { p.tipo = v; aoMudar(); } }, l))),
+    h('div', { class: 'grid2' },
+      campo('nome', pj ? 'Nome da empresa' : 'Nome da pessoa', pj ? 'Ex.: Auto Center Silva' : 'Ex.: João da Silva'),
+      campo('telefone', 'Telefone', '27 99999-9999', true),
+      pj ? campo('responsavel', 'Nome do responsável', 'Quem responde pela empresa') : null));
+}
+// Lista para escolher alguém já cadastrado
+function escolherDono(idAtual, aoEscolher, id = 'p-cadastro') {
+  const lista = listaDonos();
+  if (!lista.length) return null;
+  return h('div', { class: 'field' }, h('label', { for: id }, 'Escolher do cadastro'),
+    h('select', { id, onchange: e => { const x = S.proprietarios.get(e.target.value); if (x) aoEscolher(x); } },
+      h('option', { value: '' }, `Pessoas e empresas já cadastradas (${lista.length})`),
+      lista.map(x => h('option', { value: x._id, selected: x._id === idAtual ? 'selected' : null }, rotuloDono(x)))));
+}
+
+// Grava no cadastro e devolve o id. Mesmo tipo + mesmo nome = mesma pessoa/empresa (atualiza o telefone/responsável).
+async function salvarProprietario(dados, idAtual) {
+  if (!S.db) throw { code: 'no_db' };
+  const p = RG.normalizarProprietario(dados); if (!p) return null;
+  let alvo = idAtual && S.proprietarios.get(idAtual);
+  if (alvo && RG.chaveProprietario(alvo) !== RG.chaveProprietario(p)) alvo = null;   // trocou o nome ou o tipo: é outro dono
+  if (!alvo) alvo = RG.acharProprietario(listaDonos(), p);
+  const agora = nowISO();
+  if (alvo) {
+    const mud = {};
+    if (p.nome !== alvo.nome) mud.nome = p.nome;
+    if (p.telefone && p.telefone !== (alvo.telefone || '')) mud.telefone = p.telefone;
+    if (p.tipo === 'PJ' && p.responsavel && p.responsavel !== (alvo.responsavel || '')) mud.responsavel = p.responsavel;
+    if (Object.keys(mud).length) {
+      mud.atualizadoEm = agora;
+      await colDonos().doc(alvo._id).update(mud);
+      S.proprietarios.set(alvo._id, Object.assign({}, alvo, mud));
+      await propagarDono(alvo._id);
+    }
+    return alvo._id;
+  }
+  const id = 'dono-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const novo = Object.assign({}, p, { criadoEm: agora, atualizadoEm: agora });
+  await colDonos().doc(id).set(novo);
+  S.proprietarios.set(id, Object.assign({ _id: id }, novo));
+  return id;
+}
+// Corrige o cadastro (pode trocar nome e tipo) e atualiza a cópia em todos os carros dessa pessoa/empresa
+async function editarCadastroDono(id, dados) {
+  const p = RG.normalizarProprietario(dados), antigo = S.proprietarios.get(id);
+  if (!p || !antigo) return false;
+  const outro = RG.acharProprietario(listaDonos().filter(x => x._id !== id), p);
+  if (outro) { toast(`Já existe "${outro.nome}" no cadastro`); return false; }
+  const novo = { tipo: p.tipo, nome: p.nome, telefone: p.telefone, responsavel: p.tipo === 'PJ' ? p.responsavel : '', atualizadoEm: nowISO() };
+  await colDonos().doc(id).update(novo);
+  S.proprietarios.set(id, Object.assign({}, antigo, novo));
+  await propagarDono(id);
+  return true;
+}
+// Atualiza a cópia guardada nos carros (e o nome nas vendas, para os relatórios) sem mexer na data do carro
+async function propagarDono(id) {
+  const d = S.proprietarios.get(id); if (!d) return;
+  const snap = RG.normalizarProprietario(d);
+  for (const c of carrosDoDono(id)) {
+    if (JSON.stringify(c.proprietario || null) === JSON.stringify(snap)) continue;
+    try { await colCarros().doc(c._id).update({ proprietario: snap }); } catch {}
+  }
+  for (const m of S.movs.filter(m => m.proprietarioId === id && (m.proprietario !== snap.nome || m.proprietarioTipo !== snap.tipo))) {
+    try { await S.db.collection('movimentos').doc(m._id).update({ proprietario: snap.nome, proprietarioTipo: snap.tipo }); m.proprietario = snap.nome; m.proprietarioTipo = snap.tipo; } catch {}
+  }
+}
+// Carro já vendido que ganhou (ou trocou de) dono: a venda passa a contar para ele nos relatórios
+async function donoNaVenda(carId, id) {
+  const mv = RG.vendaAtualDoCarro(S.movs, carId); if (!mv) return;
+  const snap = id ? RG.normalizarProprietario(S.proprietarios.get(id)) : null;
+  const patch = { proprietarioId: id || '', proprietario: snap ? snap.nome : '', proprietarioTipo: snap ? snap.tipo : '' };
+  if (mv.proprietarioId === patch.proprietarioId && mv.proprietario === patch.proprietario) return;
+  try { await S.db.collection('movimentos').doc(mv._id).update(patch); Object.assign(mv, patch); } catch {}
+}
+// Define (ou tira, com dados = null) o dono de um carro já cadastrado
+async function definirDono(c, dados, idEscolhido) {
+  const antes = RG.nomeProprietario(donoDoCarro(c));
+  const id = idEscolhido || (dados ? await salvarProprietario(dados, c.proprietarioId) : null);
+  const snap = id ? RG.normalizarProprietario(S.proprietarios.get(id)) : null;
+  const depois = RG.nomeProprietario(snap);
+  const patch = { proprietarioId: id || null, proprietario: snap };
+  if (antes !== depois) patch.historico = comHistorico(c, `Proprietário: ${antes || '—'} → ${depois || '—'}`);
+  await atualizar(c._id, patch);
+  if ((c.status || 'disponivel') === 'vendido') await donoNaVenda(c._id, id);
+}
+// Janela: escolher do cadastro ou digitar. Devolve { dados, id } , { remover: true } ou null (cancelou).
+function donoBox(titulo, inicial, opts = {}) {
+  return new Promise(res => {
+    const p = Object.assign({ tipo: 'PF' }, inicial ? JSON.parse(JSON.stringify(inicial)) : {});
+    let id = opts.id || null;
+    const fechar = v => { ov.remove(); res(v); };
+    const corpo = h('div', { class: 'stack' });
+    const desenhar = () => corpo.replaceChildren(
+      opts.semEscolher ? null : escolherDono(id, x => { id = x._id; Object.assign(p, { tipo: x.tipo, nome: x.nome, telefone: x.telefone || '', responsavel: x.responsavel || '' }); desenhar(); }, 'pb-cadastro'),
+      camposDono(p, desenhar, 'pb'));
+    desenhar();
+    const salvar = () => {
+      const erros = RG.validarProprietario(p);
+      if (!RG.temProprietario(p)) { toast(p.tipo === 'PJ' ? 'Informe o nome da empresa' : 'Informe o nome da pessoa'); return; }
+      if (erros.length) { toast(erros[0]); return; }
+      // escolheu do cadastro e depois mudou o nome: vira outro cadastro
+      if (id && RG.chaveProprietario(S.proprietarios.get(id)) !== RG.chaveProprietario(p) && !opts.semEscolher) id = null;
+      fechar({ dados: p, id });
+    };
+    const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) fechar(null); } },
+      h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo, style: 'max-height:calc(100dvh - 32px);overflow:auto', onsubmit: e => { e.preventDefault(); salvar(); } },
+        h('h2', null, titulo),
+        opts.dica ? h('p', { class: 'muted small', style: 'margin:0' }, opts.dica) : null,
+        corpo,
+        h('div', { class: 'actions end' },
+          opts.remover ? h('button', { class: 'btn danger', type: 'button', onclick: () => fechar({ remover: true }) }, 'Tirar proprietário') : null,
+          h('button', { class: 'btn', type: 'button', onclick: () => fechar(null) }, 'Cancelar'),
+          h('button', { class: 'btn primary', type: 'submit' }, 'Salvar'))));
+    document.body.append(ov);
+    const primeiro = ov.querySelector('input'); if (primeiro) primeiro.focus();
+  });
+}
+// Botão da tela do carro: adicionar ou trocar o dono de um carro já cadastrado
+async function editarDonoDoCarro(c) {
+  const atual = donoDoCarro(c);
+  const r = await donoBox(atual ? 'Proprietário do carro' : 'Adicionar proprietário', atual, { id: c.proprietarioId, remover: !!atual });
+  if (!r) return;
+  try {
+    if (r.remover) { await definirDono(c, null); toast('Proprietário retirado do carro'); return; }
+    await definirDono(c, r.dados, await salvarProprietario(r.dados, r.id));
+    toast('Proprietário salvo');
+  } catch (e) { toast(dbErro(e)); }
 }

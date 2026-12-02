@@ -6,7 +6,7 @@
 function blankCar() {
   return { estoque: S.estoque, status: 'disponivel', marca: '', modelo: '', versao: '', ano: '', km: '', combustivel: '', cambio: '', cor: '', cidade: '',
     estadoGeral: '', pontosFortes: [], problemas: [], descricao: '', fipe: '', preco: '', vendeLojaPor: '', margemModo: 'auto', tags: [],
-    promoDe: '', promoObs: '', fichaConferida: false, fotos: [], textos: {}, historicoPreco: [], reduzirRestante: 0, soCombo: false };
+    promoDe: '', promoObs: '', obsInterna: '', fichaConferida: false, fotos: [], textos: {}, historicoPreco: [], reduzirRestante: 0, soCombo: false, proprietario: null, proprietarioId: null };
 }
 function novoCarro(opts = {}) {
   const data = blankCar();
@@ -130,14 +130,22 @@ function vForm() {
       const nomes = { marca: 'Marca', modelo: 'Modelo', ano: 'Ano', km: 'KM', preco: 'Preço', estadoGeral: 'Estado geral', fipe: 'FIPE' };
       D.msg = { t: 'bad', m: 'Preencha antes de salvar: ' + falta.map(k => nomes[k]).join(', ') + '.' }; render(); return;
     }
+    // Proprietário (opcional): precisa do nome; grava no cadastro de proprietários e guarda uma cópia no carro
+    const errosProp = RG.validarProprietario(c.proprietario);
+    if (errosProp.length) { D.msg = { t: 'bad', m: errosProp.join('. ') + '.' }; toast(errosProp[0]); render(); return; }
+    c.proprietario = RG.normalizarProprietario(c.proprietario);
+    try {
+      c.proprietarioId = c.proprietario ? await salvarProprietario(c.proprietario, c.proprietarioId) : null;
+      if (c.proprietarioId) c.proprietario = RG.normalizarProprietario(S.proprietarios.get(c.proprietarioId));
+    } catch (e) { toast(dbErro(e)); return; }
     // Mudou a situação para "Vendido" no formulário: pergunta o valor real da venda (vai para os relatórios)
     const stAntes = D.id ? ((D.original || {}).status || 'disponivel') : null, stDepois = c.status || 'disponivel';
     const vendeuAgora = stDepois === 'vendido' && stAntes !== 'vendido', desfezVenda = stAntes === 'vendido' && stDepois !== 'vendido';
     if (vendeuAgora) {
       const v = await vendaBox(c); if (!v) return;
-      c.valorVenda = v.valorVenda; if (v.custo != null) c.custo = v.custo; c.vendidoEm = nowISO();
+      c.valorVenda = v.valorVenda; c.comissaoRecebida = v.comissao; Object.assign(c, destinosNoCarro(v)); if (v.custo != null) c.custo = v.custo; c.vendidoEm = nowISO();
     }
-    if (desfezVenda) { c.vendidoEm = null; c.valorVenda = null; }
+    if (desfezVenda) { c.vendidoEm = null; c.valorVenda = null; c.comissaoRecebida = null; Object.assign(c, destinosNoCarro(null)); }
     D.busy = true; render();
     try {
       const novoPreco = parseNum(c.preco), antigo = parseNum(D.precoOriginal);
@@ -145,9 +153,16 @@ function vForm() {
         c.historicoPreco = (c.historicoPreco || []).concat({ de: antigo, para: novoPreco, em: nowISO() });
         if (novoPreco < antigo) c.reduzirRestante = 2; else c.reduzirRestante = 0;
       }
+      // Carro novo da Loja com anúncio completo na descrição: vira o texto do catálogo do jeito que veio (sem IA)
+      const textoPronto = !D.id && c.estoque === 'loja' && !(c.textos && c.textos.catalogoDesc) && RG.pareceTextoPronto(c.descricao);
+      if (textoPronto) {
+        const desc = RG.marcarValores(c.descricao.trim(), parseNum(c.preco), parseNum(c.fipe), parseNum(c.promoDe));
+        c.textos = Object.assign({}, c.textos, { catalogoDesc: desc, instagram: desc, catalogoNome: [titulo(c), c.versao, c.ano].filter(Boolean).join(' ').slice(0, 60) });
+      }
       if (!D.id) {
         c.historicoPreco = [{ de: null, para: novoPreco, em: nowISO() }];
         c.historico = [evt(`Cadastrado em ${c.estoque === 'loja' ? 'Loja' : 'Repasse'} por ${fmtR(novoPreco)}` + (c.fotos.length ? ` com ${c.fotos.length} ${c.fotos.length === 1 ? 'foto' : 'fotos'}` : ''))];
+        if (textoPronto) c.historico.push(evt('Catálogo e Instagram: usado o texto enviado na descrição'));
       } else {
         const mud = diffHistorico(D.original || {}, c);
         if (mud.length) c.historico = comHistorico(c, ...mud);
@@ -156,12 +171,14 @@ function vForm() {
       const id = await salvarCarro(D.id, c);
       const salvo = Object.assign(JSON.parse(JSON.stringify(c)), { _id: id, criadoEm: c.criadoEm || (D.id ? (S.cars.get(id) || {}).criadoEm : nowISO()) });
       if (!D.id) registrarMov('entrada', salvo);
-      if (vendeuAgora) registrarMov('venda', salvo, { valorVenda: c.valorVenda, custo: c.custo });
+      if (vendeuAgora) registrarMov('venda', salvo, { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, custo: c.custo, destinos: c.comissaoDestinos || [] });
       if (desfezVenda) registrarMov('venda_desfeita', salvo);
+      // Carro já vendido que ganhou ou trocou de proprietário: a venda passa a contar para ele nos relatórios
+      if (D.id && !vendeuAgora && stDepois === 'vendido' && (c.proprietarioId || null) !== ((D.original || {}).proprietarioId || null)) donoNaVenda(id, c.proprietarioId);
       if (D.removidas && S.assets) for (const fid of D.removidas) S.assets.delete(fid).catch(() => {});
       const auto = c.estoque === 'loja' && !(c.textos && c.textos.catalogoDesc) && !!S.sample;
       const back = D.returnTo;
-      S.draft = null; toast('Carro salvo');
+      S.draft = null; toast(textoPronto ? 'Carro salvo com o texto do catálogo que você mandou' : auto ? 'Carro salvo. Escrevendo o texto do catálogo...' : 'Carro salvo');
       // Volta para a tela de onde o formulário foi aberto, sem deixar o formulário no histórico.
       if (back === 'combo' && c.estoque === 'repasse') { S.combo.picked.add(id); history.back(); }
       else if (D.id) { S.tab = null; history.back(); }
@@ -201,7 +218,8 @@ function vForm() {
         fld('fipe', 'FIPE (R$)', { num: true, req: !isLoja, ph: '105.000' }), fld('preco', isLoja ? 'Preço (R$)' : 'Preço pedido (R$)', { req: true, num: true, ph: '95.000' }),
         isLoja ? null : fld('estadoGeral', 'Estado geral', { req: true, select: Object.entries(ESTADOS) }),
         isLoja ? null : fld('vendeLojaPor', 'Vende na loja por (R$)', { num: true }),
-        fld('custo', 'Custo do carro (R$, opcional)', { num: true, ph: '80.000', hint: 'Quanto vocês pagaram ou investiram. Só aparece nos relatórios; nunca vai para anúncios nem para a IA.' }),
+        fld('comissao', 'Comissão combinada (R$)', { num: true, ph: '2.500', hint: 'Quanto a CARRU recebe ao vender este carro. Vem preenchida na venda e pode ser ajustada. Só aparece nos relatórios.' }),
+        fld('custo', 'Custo do carro (R$, opcional)', { num: true, ph: '80.000', hint: 'Só se a CARRU pagou ou investiu no carro. Só aparece nos relatórios; nunca vai para anúncios nem para a IA.' }),
         isLoja ? null : fld('status', 'Situação', { select: [['disponivel', 'Disponível'], ['reservado', 'Reservado'], ['vendido', 'Vendido']] })),
       isLoja ? null : h('label', { class: 'row', style: 'cursor:pointer' },
         h('input', { type: 'checkbox', id: 'f-socombo', checked: !!c.soCombo, style: 'width:22px;height:22px', onchange: e => { c.soCombo = e.target.checked; } }),
@@ -212,7 +230,11 @@ function vForm() {
       h('div', { class: 'grid2' },
         fld('pontosFortes', isLoja ? 'Pontos fortes e procedência (um por linha)' : 'Pontos fortes (um por linha)', { area: true, list: true }),
         fld('problemas', isLoja ? 'Observações (um por linha)' : 'Problemas (um por linha)', { area: true, list: true })),
-      fld('tags', 'Etiquetas na lista (separe por vírgula)', { list: true, ph: 'Pequena monta, Showroom' })),
+      fld('tags', 'Etiquetas na lista (separe por vírgula)', { list: true, ph: 'Pequena monta, Showroom' }),
+      // anotação só para a equipe: nunca entra em anúncios, listas, combos, Instagram, planilha nem na IA
+      fld('obsInterna', 'Observação interna (opcional)', { area: true, rows: 3, ph: 'Ex.: chave reserva na gaveta; cliente interessado ligou dia 10; trocar pneu antes de entregar',
+        hint: 'Só aparece aqui no sistema, na página do carro. Não vai para nenhum texto de anúncio nem para a IA.' })),
+    secaoProprietario(c, D),
     isLoja ? h('section', { class: 'card stack' },
       h('h3', null, 'Promoção (opcional)'),
       h('div', { class: 'grid2' }, fld('promoDe', 'Preço "de" (R$)', { num: true, ph: '94.990' }), fld('promoObs', 'Observações da promoção', { ph: 'Condição especial de Black Friday' })),
@@ -225,6 +247,17 @@ function vForm() {
     h('div', { class: 'actions end' },
       h('button', { class: 'btn', onclick: cancelar }, 'Cancelar'),
       h('button', { class: 'btn primary', disabled: D.busy ? true : null, onclick: salvar }, D.busy ? 'Salvando...' : 'Salvar carro')));
+}
+
+// ---------- Proprietário do carro (PF ou PJ) ----------
+// Nome da pessoa ou da empresa, telefone e, se for empresa, o responsável. Fica no cadastro de proprietários (telas/proprietarios.js).
+function secaoProprietario(c, D) {
+  const p = c.proprietario || (c.proprietario = { tipo: 'PF' });
+  return h('section', { class: 'card stack' },
+    h('div', { class: 'spread' }, h('h3', null, 'Proprietário do carro'), h('span', { class: 'muted small' }, 'opcional')),
+    escolherDono(c.proprietarioId, x => { c.proprietarioId = x._id; c.proprietario = RG.normalizarProprietario(x); toast('Proprietário preenchido'); render(); }),
+    camposDono(p, render),
+    h('div', { class: 'muted small' }, 'Fica salvo no cadastro de proprietários (menu Mais) para usar em outros carros. Não vai para anúncios, IA nem para a planilha ao vivo.'));
 }
 
 // Registro da tela

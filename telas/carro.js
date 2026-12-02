@@ -98,7 +98,10 @@ function vCarro() {
 
   if (S.autoCatalogo) {
     S.autoCatalogo = false;
-    if (isLoja && !T.catalogoDesc && S.sample) { S.tab = 'catalogo'; const btn = panel.querySelector('.empty .btn'); if (btn) setTimeout(() => btn.click(), 0); }
+    if (isLoja && !T.catalogoDesc && S.sample && !S.writing) {
+      const btn = panel.querySelector('.empty .btn') || h('button');
+      setTimeout(() => regen(btn, 'catalogo'), 0);
+    }
   }
 
   // histórico do anúncio: eventos registrados + preços antigos (carros cadastrados antes do histórico)
@@ -116,10 +119,10 @@ function vCarro() {
     if (desfaz && !await confirmBox('Desfazer a venda?', `${titulo(c)} volta para o estoque e a venda sai dos relatórios (fica registrada como "venda desfeita").`, 'Desfazer venda')) return;
     try {
       const patch = { status: st, vendidoEm: st === 'vendido' ? nowISO() : null, historico: comHistorico(c, `Situação: ${ST_NOME[antes]} → ${ST_NOME[st]}` + (venda ? ` por ${fmtN(venda.valorVenda)}` : '')) };
-      if (venda) { patch.valorVenda = venda.valorVenda; if (venda.custo != null) patch.custo = venda.custo; }
-      if (desfaz) patch.valorVenda = null;
+      if (venda) { patch.valorVenda = venda.valorVenda; patch.comissaoRecebida = venda.comissao; Object.assign(patch, destinosNoCarro(venda)); if (venda.custo != null) patch.custo = venda.custo; }
+      if (desfaz) { patch.valorVenda = null; patch.comissaoRecebida = null; Object.assign(patch, destinosNoCarro(null)); }
       await atualizar(c._id, patch);
-      if (venda) registrarMov('venda', Object.assign({}, c, patch), { valorVenda: venda.valorVenda });
+      if (venda) registrarMov('venda', Object.assign({}, c, patch), { valorVenda: venda.valorVenda, comissao: venda.comissao, destinos: venda.destinos });
       if (desfaz) registrarMov('venda_desfeita', c);
       toast(st === 'vendido' ? 'Venda registrada' : desfaz ? 'Venda desfeita' : 'Situação atualizada');
     } catch (e) { toast(dbErro(e)); }
@@ -157,17 +160,27 @@ function vCarro() {
           c.fipe ? [h('dt', null, 'FIPE'), h('dd', null, fmtR(c.fipe))] : null,
           margem(c) ? [h('dt', null, 'Margem'), h('dd', null, `${fmtR(margem(c).valor)} (${margem(c).pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)`)] : null,
           c.vendeLojaPor ? [h('dt', null, 'Vende na loja por'), h('dd', null, fmtR(c.vendeLojaPor))] : null,
+          c.status !== 'vendido' && RG.num(c.comissao) != null ? [h('dt', null, 'Comissão combinada'), h('dd', null, fmtR(c.comissao))] : null,
           RG.num(c.custo) != null ? [h('dt', null, 'Custo'), h('dd', null, fmtR(c.custo))] : null,
           c.status === 'vendido' && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (RG.num(c.custo) != null ? ` · lucro ${fmtR(c.valorVenda - c.custo)}` : ''))] : null,
+          c.status === 'vendido' ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
+          c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
           !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null),
-        h('div', { class: 'actions grid n' + (2 + ((c.status || 'disponivel') === 'disponivel' ? 1 : 0) + (S.admin ? 1 : 0)) },
+        // observação interna: só aqui na página do carro (nunca nos textos de anúncio)
+        String(c.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
+          h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna · não aparece nos anúncios'),
+          h('div', { style: 'white-space:pre-wrap' }, c.obsInterna.trim())) : null,
+        h('div', { class: 'actions grid n' + (2 + ((c.status || 'disponivel') !== 'vendido' ? 1 : 0) + (S.admin ? 1 : 0)) },
           h('button', { class: 'btn', onclick: () => editarCarro(c._id) }, 'Editar'),
           (c.status || 'disponivel') !== 'vendido' ? h('button', { class: 'btn', onclick: () => setStatus('vendido') }, 'Vendido') : h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Disponível'),
-          (c.status || 'disponivel') === 'disponivel' ? h('button', { class: 'btn', onclick: () => setStatus('reservado') }, 'Reservar') : null,
+          (c.status || 'disponivel') === 'disponivel' ? h('button', { class: 'btn', onclick: () => setStatus('reservado') }, 'Reservar')
+            : c.status === 'reservado' ? h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Tirar reserva') : null,
           S.admin ? h('button', { class: 'btn danger', onclick: async () => {
             if (!await confirmBox('Mover para a lixeira?', `${titulo(c)} sai do estoque e fica na lixeira por ${TRASH_DAYS} dias, podendo ser restaurado.`, 'Mover para a lixeira', true)) return;
             try { await atualizar(c._id, { deletadoEm: nowISO() }); registrarMov('remocao', c); toast('Movido para a lixeira'); go('estoque'); } catch (e) { toast(dbErro(e)); }
           } }, 'Apagar') : null),
+        c.status === 'vendido' ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => corrigirVenda(c) }, 'Corrigir valores da venda')) : null,
+        blocoDonoCarro(c),
         reduzBox,
         histBox),
       h('div', { class: 'card stack' },
@@ -175,6 +188,23 @@ function vCarro() {
         panel)),
     copyMain && copyMain.txt ? h('div', { class: 'copybar' },
       h('button', { class: 'btn primary block', onclick: () => { copyText(copyMain.txt, copyMain.label); registrarCopia(c); } }, copyMain.btn)) : null);
+}
+// Proprietário do carro (pessoa ou empresa): mostra, adiciona ou troca, mesmo em carros já cadastrados
+function blocoDonoCarro(c) {
+  const p = donoDoCarro(c), nome = RG.nomeProprietario(p);
+  if (!nome) return h('section', { class: 'card stack' }, h('div', { class: 'spread' }, h('h3', null, 'Proprietário'), h('span', { class: 'muted small' }, 'não informado')),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => editarDonoDoCarro(c) }, 'Adicionar proprietário')));
+  const wa = linkWhats(p.telefone);
+  return h('section', { class: 'card stack' },
+    h('div', { class: 'spread' }, h('h3', null, 'Proprietário'), h('span', { class: 'chip' }, p.tipo === 'PJ' ? 'Empresa' : 'Pessoa física')),
+    h('dl', { class: 'kv' },
+      h('dt', null, p.tipo === 'PJ' ? 'Empresa' : 'Nome'), h('dd', null, nome),
+      p.tipo === 'PJ' ? [h('dt', null, 'Responsável'), h('dd', null, p.responsavel || '—')] : null,
+      h('dt', null, 'Telefone'), h('dd', null, p.telefone ? h('a', { href: 'tel:' + RG.soDigitos(p.telefone) }, p.telefone) : '—')),
+    h('div', { class: 'actions' },
+      c.proprietarioId && S.proprietarios.has(c.proprietarioId) ? h('button', { class: 'btn', onclick: () => go('proprietario', { donoId: c.proprietarioId }) }, 'Ver todos os carros') : null,
+      wa ? h('a', { class: 'btn', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
+      h('button', { class: 'btn', onclick: () => editarDonoDoCarro(c) }, 'Trocar ou editar')));
 }
 function verFoto(fotos, i) {
   let idx = i;

@@ -49,6 +49,120 @@
   // ---------- Movimentações ----------
   const TIPOS = { entrada: 'Entrada no estoque', venda: 'Venda', venda_desfeita: 'Venda desfeita', remocao: 'Removido (lixeira)', restauracao: 'Restaurado da lixeira' };
   const ESTOQUES = { repasse: 'Repasse', loja: 'Loja' };
+  const TIPOS_CONTA = { PF: 'Pessoa Física', PJ: 'Pessoa Jurídica' };
+
+  // ---------- Proprietário do carro (PF ou PJ) ----------
+  // Cadastro na coleção 'proprietarios': { tipo: 'PF'|'PJ', nome (pessoa ou empresa), telefone, responsavel (só PJ) }.
+  // O carro guarda proprietarioId e uma cópia dos dados. Fica só no app (com login): nunca vai para a IA, anúncios ou planilha ao vivo.
+  const soDigitos = v => String(v == null ? '' : v).replace(/\D/g, '');
+  function formatarTelefone(v) {
+    const d = soDigitos(v);
+    if (d.length === 11) return d.replace(/(\d{2})(\d{5})(\d{4})/, '$1 $2-$3');
+    if (d.length === 10) return d.replace(/(\d{2})(\d{4})(\d{4})/, '$1 $2-$3');
+    return String(v == null ? '' : v).trim();
+  }
+  const temProprietario = p => !!(p && ['nome', 'telefone', 'responsavel'].some(k => String(p[k] || '').trim()));
+  const nomeProprietario = p => !p ? '' : String(p.nome || '').trim();
+  const tipoProprietario = p => p && p.tipo === 'PJ' ? 'PJ' : 'PF';
+  // Lista de problemas (vazia = tudo certo). É opcional; se tiver algo preenchido, precisa do nome.
+  function validarProprietario(p) {
+    if (!temProprietario(p) || nomeProprietario(p)) return [];
+    return [tipoProprietario(p) === 'PJ' ? 'Informe o nome da empresa' : 'Informe o nome da pessoa'];
+  }
+  // Limpa e formata antes de salvar (null = sem proprietário)
+  function normalizarProprietario(p) {
+    if (!temProprietario(p)) return null;
+    const tipo = tipoProprietario(p), o = { tipo, nome: nomeProprietario(p), telefone: formatarTelefone(p.telefone) };
+    if (tipo === 'PJ') o.responsavel = String(p.responsavel || '').trim();
+    return o;
+  }
+  // Mesmo tipo e mesmo nome (sem diferenciar acentos e maiúsculas) = mesmo proprietário
+  const chaveProprietario = p => nomeProprietario(p) ? tipoProprietario(p) + ':' + normTxt(nomeProprietario(p)) : '';
+  const acharProprietario = (lista, p) => { const k = chaveProprietario(p); return k ? (lista || []).find(x => chaveProprietario(x) === k) || null : null; };
+  // Busca por nome, responsável ou telefone
+  function proprietarioCombina(p, termo) {
+    const t = normTxt(termo); if (!t) return true; if (!p) return false;
+    const dig = soDigitos(termo);
+    return normTxt([p.nome, p.responsavel].join(' ')).includes(t) || (dig.length >= 4 && soDigitos(p.telefone).includes(dig));
+  }
+  // Vendas agrupadas por proprietário (pelo id do cadastro; o nome mostrado é o da venda mais recente)
+  function vendasPorProprietario(vendas) {
+    const mapa = new Map(), zero = () => ({ vendas: 0, faturamento: 0, comissoes: 0 });
+    const tot = { PF: zero(), PJ: zero(), sem: zero() };
+    const somar = (r, m) => { r.vendas++; r.faturamento += num(m.valorVenda) || 0; r.comissoes += num(m.comissao) || 0; };
+    for (const m of ordenar(vendas || [])) {
+      if (!m.proprietario) { somar(tot.sem, m); continue; }
+      const k = m.proprietarioId || ((m.proprietarioTipo || 'PF') + ':' + normTxt(m.proprietario));
+      const r = mapa.get(k) || Object.assign({ id: m.proprietarioId || '', nome: '', tipo: 'PF' }, zero());
+      r.nome = m.proprietario; r.tipo = m.proprietarioTipo === 'PJ' ? 'PJ' : 'PF';
+      somar(r, m); somar(tot[r.tipo], m); mapa.set(k, r);
+    }
+    const lista = [...mapa.values()].sort((a, b) => b.vendas - a.vendas || b.faturamento - a.faturamento);
+    return { lista, PF: tot.PF, PJ: tot.PJ, sem: tot.sem };
+  }
+  // Limpa a lista de destinos da comissão: só contas com id e valor maior que zero
+  function normalizarDestinos(ds) {
+    return (Array.isArray(ds) ? ds : []).map(d => ({ contaId: String((d && d.contaId) || ''), nome: String((d && d.nome) || ''), tipo: d && TIPOS_CONTA[d.tipo] ? d.tipo : null, valor: num(d && d.valor) }))
+      .filter(d => d.contaId && d.valor != null && d.valor > 0);
+  }
+  const somaDestinos = ds => (ds || []).reduce((a, d) => a + (num(d.valor) || 0), 0);
+  // Divide um valor entre contas pela % padrão de cada uma (centavos arredondados; a diferença vai para a última com %)
+  function distribuirComissao(valor, contas) {
+    const v = num(valor), cs = (contas || []).filter(c => c && c.id && num(c.pct) > 0);
+    if (v == null || v <= 0 || !cs.length) return [];
+    const totPct = cs.reduce((a, c) => a + num(c.pct), 0);
+    const base = totPct > 100 ? totPct : 100;
+    let resto = Math.round(v * Math.min(totPct, 100) / 100 * 100) / 100;
+    return cs.map((c, i) => {
+      const parte = i === cs.length - 1 ? resto : Math.round(v * num(c.pct) / base * 100) / 100;
+      resto = Math.round((resto - parte) * 100) / 100;
+      return { contaId: c.id, nome: c.nome || '', tipo: TIPOS_CONTA[c.tipo] ? c.tipo : null, valor: parte };
+    }).filter(d => d.valor > 0);
+  }
+  // Mesma divisão, em outra escala (ex.: parte de um combo): mantém as proporções e fecha a soma no valor novo
+  function escalarDestinos(ds, valorNovo) {
+    const lista = normalizarDestinos(ds), tot = somaDestinos(lista), v = num(valorNovo);
+    if (!lista.length || !tot || v == null) return [];
+    let resto = Math.round(v * 100) / 100;
+    return lista.map((d, i) => {
+      const parte = i === lista.length - 1 ? resto : Math.round(v * d.valor / tot * 100) / 100;
+      resto = Math.round((resto - parte) * 100) / 100;
+      return Object.assign({}, d, { valor: parte });
+    }).filter(d => d.valor > 0);
+  }
+  const fmtInt = v => Math.round(Number(v) || 0).toLocaleString('pt-BR');
+
+  // ---------- Texto do catálogo já pronto na descrição ----------
+  // Carro novo da Loja: se a descrição enviada já é um anúncio completo (várias linhas, tópicos, contato, convite...),
+  // ela vira o texto do catálogo do jeito que veio; senão a IA escreve. Ditado ou anotação curta não passa daqui.
+  function pareceTextoPronto(t) {
+    const s = String(t || '').trim();
+    if (s.length < 280) return false;
+    const linhas = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (linhas.length < 5) return false;
+    const sinais = [
+      linhas.filter(l => /^([-•*▪➡✅✔]|\d+[.)])\s*/.test(l)).length >= 2,                          // tópicos
+      /\*[^*\n]{2,}\*/.test(s),                                                                  // negrito do WhatsApp
+      /\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/.test(s),                                             // telefone
+      /test\s*drive|agende|venha (conferir|conhecer|ver)|entre em contato|chame|whats|financi|aceit(o|amos) troca|garantia|proced[eê]ncia|especifica[çc][õo]es|itens de s[ée]rie/i.test(s)
+    ];
+    return sinais.filter(Boolean).length >= 2;
+  }
+  // Troca no texto pronto o preço e a FIPE escritos (ex.: "92.990") por {{PRECO}} / {{FIPE}}:
+  // o texto aparece igual, mas acompanha se o preço mudar depois. Com promoção, não mexe (o texto já diz "de X por Y").
+  function marcarValores(t, preco, fipe, promoDe) {
+    let s = String(t || '');
+    if (num(promoDe)) return s;
+    const troca = (v, marca) => {
+      if (!num(v) || num(v) < 1000) return;
+      const alvo = fmtInt(v).replace(/\./g, '\\.');
+      s = s.replace(new RegExp('(^|[^\\d.,])' + alvo + '(?![\\d]|[.,]\\d)', 'g'), (m, antes) => antes + marca);
+    };
+    troca(preco, '{{PRECO}}'); troca(fipe, '{{FIPE}}');
+    return s;
+  }
+  const somaTipo = (m, tipo) => { const ds = normalizarDestinos(m && m.destinos).filter(d => d.tipo === tipo); return ds.length ? somaDestinos(ds) : null; };
+  const textoDestinos = (ds, fmt) => normalizarDestinos(ds).map(d => `${d.nome}${d.tipo ? ' (' + d.tipo + ')' : ''}: ${fmt ? fmt(d.valor) : d.valor}`).join(' + ');
   function inicioDoCarro(c) {
     return c.criadoEm || (c.historico && c.historico[0] && c.historico[0].em) || (c.historicoPreco && c.historicoPreco[0] && c.historicoPreco[0].em) || c.atualizadoEm || null;
   }
@@ -61,6 +175,7 @@
       marca: c.marca || '', modelo: c.modelo || '', versao: c.versao || '', ano: String(c.ano || ''), km: num(c.km),
       cor: c.cor || '', cambio: c.cambio || '', combustivel: c.combustivel || '', cidade: c.cidade || '',
       estoque: c.estoque === 'loja' ? 'loja' : 'repasse', estadoGeral: c.estadoGeral || '',
+      proprietarioId: c.proprietarioId || '', proprietario: nomeProprietario(c.proprietario), proprietarioTipo: nomeProprietario(c.proprietario) ? tipoProprietario(c.proprietario) : '',
       fipe, preco, custo, vendeLojaPor: num(c.vendeLojaPor), entradaEm: inicioDoCarro(c)
     };
     if (tipo === 'venda') {
@@ -68,11 +183,34 @@
       m.lucro = m.valorVenda != null && custo != null ? m.valorVenda - custo : null;
       m.descontoPedido = preco != null && m.valorVenda != null ? preco - m.valorVenda : null;
       m.abaixoFipe = fipe != null && m.valorVenda != null ? fipe - m.valorVenda : null;
+      // Comissão recebida pela CARRU nesta venda (o que realmente entra; o valor de venda é do dono do carro)
+      m.comissao = num(extra.comissao !== undefined ? extra.comissao : c.comissao);
+      // Para onde foi a comissão: [{ contaId, nome, tipo: 'PF'|'PJ', valor }] (foto do nome e do tipo no momento)
+      const ds = normalizarDestinos(extra.destinos);
+      if (ds.length) m.destinos = ds;
     }
     if (tipo === 'venda' || tipo === 'remocao') m.diasEmEstoque = dias(m.entradaEm, em);
     if (tipo === 'remocao') m.jaVendido = (c.status || 'disponivel') === 'vendido';
     for (const k of ['combo', 'usuario', 'obs', 'origem']) if (extra[k]) m[k] = extra[k];
     return m;
+  }
+  // Corrige os valores de uma venda já registrada (valor de venda, custo, comissão) e recalcula o resto.
+  // Devolve um novo registro; o original não é alterado.
+  function ajustarVenda(m, novos = {}, em = new Date().toISOString()) {
+    const r = Object.assign({}, m);
+    for (const k of ['valorVenda', 'custo', 'comissao']) if (novos[k] !== undefined) r[k] = num(novos[k]);
+    if (novos.destinos !== undefined) { const ds = normalizarDestinos(novos.destinos); if (ds.length) r.destinos = ds; else delete r.destinos; }
+    r.lucro = r.valorVenda != null && r.custo != null ? r.valorVenda - r.custo : null;
+    r.descontoPedido = num(r.preco) != null && r.valorVenda != null ? r.preco - r.valorVenda : null;
+    r.abaixoFipe = num(r.fipe) != null && r.valorVenda != null ? r.fipe - r.valorVenda : null;
+    r.ajustadoEm = em;
+    return r;
+  }
+  // A venda que vale hoje para um carro (a última que não foi desfeita), ou null
+  function vendaAtualDoCarro(movs, carroId) {
+    if (!carroId) return null;
+    const vs = vendasEfetivas(movs).filter(m => m.carroId === carroId);
+    return vs.length ? vs[vs.length - 1] : null;
   }
   // Primeira vez: cria o histórico a partir dos carros que já existem (ids fixos, então rodar de novo não duplica)
   function movimentosIniciais(cars, jaRegistrados = new Set()) {
@@ -102,12 +240,15 @@
   function resumo(movs, p) {
     const vendas = vendasEfetivas(movs).filter(m => noPeriodo(m.em, p));
     const comLucro = vendas.filter(m => num(m.lucro) != null);
+    const comComissao = vendas.filter(m => num(m.comissao) != null);
+    const totComissao = soma(comComissao, m => m.comissao);
+    const contas = comissoesPorConta(comComissao), donos = vendasPorProprietario(vendas);
     const comDias = vendas.map(m => num(m.diasEmEstoque)).filter(v => v != null);
     const fat = soma(vendas, m => m.valorVenda);
     const porEstoque = {};
     for (const e of Object.keys(ESTOQUES)) {
       const vs = vendas.filter(m => m.estoque === e);
-      porEstoque[e] = { vendas: vs.length, faturamento: soma(vs, m => m.valorVenda), lucro: soma(vs.filter(m => num(m.lucro) != null), m => m.lucro) };
+      porEstoque[e] = { vendas: vs.length, faturamento: soma(vs, m => m.valorVenda), lucro: soma(vs.filter(m => num(m.lucro) != null), m => m.lucro), comissoes: soma(vs.filter(m => num(m.comissao) != null), m => m.comissao) };
     }
     return {
       vendas: vendas.length,
@@ -115,6 +256,12 @@
       ticketMedio: vendas.length ? fat / vendas.length : null,
       lucro: comLucro.length ? soma(comLucro, m => m.lucro) : null,
       vendasComCusto: comLucro.length,
+      comissoes: comComissao.length ? totComissao : null,
+      vendasComComissao: comComissao.length,
+      comissaoMedia: comComissao.length ? totComissao / comComissao.length : null,
+      comissaoPct: comComissao.length && soma(comComissao, m => m.valorVenda) ? totComissao / soma(comComissao, m => m.valorVenda) * 100 : null,
+      porConta: contas.lista, comissoesPF: contas.PF, comissoesPJ: contas.PJ, comissoesSemConta: contas.semConta,
+      porProprietario: donos.lista, proprietariosPF: donos.PF, proprietariosPJ: donos.PJ, semProprietario: donos.sem,
       margemLucro: comLucro.length && soma(comLucro, m => m.valorVenda) ? soma(comLucro, m => m.lucro) / soma(comLucro, m => m.valorVenda) * 100 : null,
       diasMedio: media(comDias),
       descontoMedio: media(vendas.map(m => num(m.descontoPedido)).filter(v => v != null)),
@@ -123,14 +270,36 @@
       porEstoque, lista: vendas
     };
   }
+  // Agrupa comissões pela conta (id); o nome mostrado é o da venda mais recente daquela conta
+  function comissoesPorConta(vendasComComissao) {
+    const mapa = new Map(); let PF = null, PJ = null, semConta = null;
+    const add = (a, v) => (a == null ? 0 : a) + v;
+    let vendasSemConta = 0;
+    for (const m of ordenar(vendasComComissao)) {
+      const v = num(m.comissao); if (v == null) continue;
+      const ds = normalizarDestinos(m.destinos);
+      for (const d of ds) {
+        const r = mapa.get(d.contaId) || { id: d.contaId, nome: '', tipo: null, vendas: 0, comissoes: 0 };
+        r.nome = d.nome || r.nome; r.tipo = d.tipo || r.tipo; r.vendas++; r.comissoes += d.valor;
+        mapa.set(d.contaId, r);
+        if (d.tipo === 'PF') PF = add(PF, d.valor); else if (d.tipo === 'PJ') PJ = add(PJ, d.valor);
+      }
+      const falta = Math.round((v - somaDestinos(ds)) * 100) / 100;     // parte da comissão sem conta definida
+      if (falta > 0) { semConta = add(semConta, falta); vendasSemConta++; }
+    }
+    const lista = [...mapa.values()].sort((a, b) => b.comissoes - a.comissoes);
+    if (semConta != null) lista.push({ id: '', nome: 'Sem conta informada', tipo: null, vendas: vendasSemConta, comissoes: semConta });
+    return { lista, PF, PJ, semConta };
+  }
   function porMes(movs, meses = 12, agora = new Date()) {
     const out = [];
     let chave = chaveMes(agora.toISOString());
     for (let i = 0; i < meses; i++) { out.unshift(chave); chave = mesAnterior(chave); }
     const vendas = vendasEfetivas(movs);
     return out.map(k => {
-      const vs = vendas.filter(m => chaveMes(m.em) === k), cl = vs.filter(m => num(m.lucro) != null);
-      return { chave: k, rotulo: rotuloMes(k), vendas: vs.length, faturamento: soma(vs, m => m.valorVenda), lucro: cl.length ? soma(cl, m => m.lucro) : null, entradas: movs.filter(m => m.tipo === 'entrada' && chaveMes(m.em) === k).length };
+      const vs = vendas.filter(m => chaveMes(m.em) === k), cl = vs.filter(m => num(m.lucro) != null), cc = vs.filter(m => num(m.comissao) != null);
+      const ct = comissoesPorConta(cc);
+      return { chave: k, rotulo: rotuloMes(k), vendas: vs.length, faturamento: soma(vs, m => m.valorVenda), comissoes: cc.length ? soma(cc, m => m.comissao) : null, comissoesPF: ct.PF, comissoesPJ: ct.PJ, lucro: cl.length ? soma(cl, m => m.lucro) : null, entradas: movs.filter(m => m.tipo === 'entrada' && chaveMes(m.em) === k).length };
     });
   }
   function ranking(vendas, campo, max = 5) {
@@ -171,6 +340,10 @@
       const v = variacao(atual.faturamento, anterior.faturamento);
       L.push(`${nome} ${atual.vendas === 1 ? 'foi 1 venda' : `foram ${atual.vendas} vendas`}, somando ${fmtR(atual.faturamento)}` +
         (v == null ? '.' : `, ${v >= 0 ? 'alta' : 'queda'} de ${Math.abs(v).toFixed(0)}% no faturamento em relação ao ${nomeAnt} (${fmtR(anterior.faturamento)}).`));
+      if (atual.comissoes != null) L.push(`As comissões recebidas somaram ${fmtR(atual.comissoes)}` +
+        (atual.vendasComComissao < atual.vendas ? ` (${atual.vendasComComissao} de ${atual.vendas} vendas com comissão informada)` : '') +
+        (atual.comissaoMedia != null ? `, média de ${fmtR(atual.comissaoMedia)} por carro.` : '.'));
+      if (atual.comissoesPF != null || atual.comissoesPJ != null) L.push(`Por destino: PF ${fmtR(atual.comissoesPF || 0)} e PJ ${fmtR(atual.comissoesPJ || 0)}` + (atual.comissoesSemConta ? ` (${fmtR(atual.comissoesSemConta)} sem conta informada).` : '.'));
       if (atual.lucro != null) L.push(`O lucro das ${atual.vendasComCusto} vendas com custo informado foi ${fmtR(atual.lucro)}` + (atual.margemLucro != null ? ` (${atual.margemLucro.toFixed(1).replace('.', ',')}% sobre o valor vendido).` : '.'));
       if (atual.diasMedio != null) L.push(`Os carros vendidos ficaram em média ${Math.round(atual.diasMedio)} dias no estoque.`);
       const r = atual.porEstoque;
@@ -224,12 +397,14 @@
     const a = rel.atual, b = rel.anterior;
     const k = (nome, f, fmt) => ({ nome, atual: f(a), antes: f(b), var: variacao(f(a), f(b)), fmt });
     return [
-      k('Vendas', r => r.vendas, 'int'), k('Faturamento', r => r.faturamento, 'moeda'), k('Ticket médio', r => r.ticketMedio, 'moeda'),
+      k('Vendas', r => r.vendas, 'int'), k('Faturamento (valor vendido)', r => r.faturamento, 'moeda'), k('Ticket médio', r => r.ticketMedio, 'moeda'),
+      k('Comissões recebidas', r => r.comissoes, 'moeda'), k('Comissão média por carro', r => r.comissaoMedia, 'moeda'), k('Comissão sobre o valor vendido (%)', r => r.comissaoPct, 'pct'),
+      k('Comissões em conta PF', r => r.comissoesPF, 'moeda'), k('Comissões em conta PJ', r => r.comissoesPJ, 'moeda'),
       k('Lucro (vendas com custo)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
       k('Dias médios em estoque', r => r.diasMedio, 'int'), k('Desconto médio sobre o pedido', r => r.descontoMedio, 'moeda'),
       k('Entradas no estoque', r => r.entradas, 'int'), k('Removidos sem venda', r => r.removidos, 'int'),
-      k('Vendas no Repasse', r => r.porEstoque.repasse.vendas, 'int'), k('Faturamento no Repasse', r => r.porEstoque.repasse.faturamento, 'moeda'),
-      k('Vendas na Loja', r => r.porEstoque.loja.vendas, 'int'), k('Faturamento na Loja', r => r.porEstoque.loja.faturamento, 'moeda')
+      k('Vendas no Repasse', r => r.porEstoque.repasse.vendas, 'int'), k('Faturamento no Repasse', r => r.porEstoque.repasse.faturamento, 'moeda'), k('Comissões no Repasse', r => r.porEstoque.repasse.comissoes, 'moeda'),
+      k('Vendas na Loja', r => r.porEstoque.loja.vendas, 'int'), k('Faturamento na Loja', r => r.porEstoque.loja.faturamento, 'moeda'), k('Comissões na Loja', r => r.porEstoque.loja.comissoes, 'moeda')
     ];
   }
 
@@ -256,7 +431,7 @@
     const ate = p.fim < agora.toISOString() ? p.fim : agora.toISOString();
     const r = resumo(movs, p), ra = resumo(movs, pAnt), est = estoqueAtual(cars, agora.toISOString());
     const semLista = x => { const o = Object.assign({}, x); delete o.lista; return o; };
-    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
+    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, proprietario: m.proprietario || '', proprietarioTipo: m.proprietarioTipo || '', fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, comissao: m.comissao, destinos: m.destinos || [], custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
     const fmtR = opts.fmtR || (v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     return {
       tipo: opts.tipo, chave, rotulo, ini: p.ini, fim: p.fim, ate, geradoEm: agora.toISOString(), automatico: !!opts.automatico,
@@ -298,8 +473,11 @@
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas do período', rel.rotulo, [
       { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'Estoque', v: m => ESTOQUES[m.estoque] },
-      { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 }, { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15, destaque: true },
-      { nome: 'Custo', v: m => m.custo, fmt: 'moeda', largura: 15 }, { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 15, destaque: true },
+      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' },
+      { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 }, { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15 },
+      { nome: 'Comissão', v: m => m.comissao, fmt: 'moeda', largura: 15, destaque: true },
+      { nome: 'Destino da comissão', v: m => textoDestinos(m.destinos, fmtInt), largura: 34 }, { nome: 'Comissão PF', v: m => somaTipo(m, 'PF'), fmt: 'moeda', largura: 14 }, { nome: 'Comissão PJ', v: m => somaTipo(m, 'PJ'), fmt: 'moeda', largura: 14 },
+      { nome: 'Custo', v: m => m.custo, fmt: 'moeda', largura: 15 }, { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 15 },
       { nome: 'Dias em estoque', v: m => m.diasEmEstoque, fmt: 'int' }, { nome: 'Combo', v: m => m.combo, largura: 18 }
     ], rel.vendas), 'Vendas do período');
 
@@ -308,8 +486,39 @@
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Desempenho mês a mês', 'Últimos 12 meses · ' + geradoEm, [
       { nome: 'Mês', v: m => rotuloMes(m.chave, true), largura: 20, destaque: true }, { nome: 'Vendas', v: m => m.vendas, fmt: 'int' },
       { nome: 'Faturamento', v: m => m.faturamento, fmt: 'moeda', largura: 18 }, { nome: 'Ticket médio', v: m => m.vendas ? m.faturamento / m.vendas : null, fmt: 'moeda', largura: 16 },
+      { nome: 'Comissões', v: m => m.comissoes, fmt: 'moeda', largura: 16, destaque: true },
+      { nome: 'Comissões PF', v: m => m.comissoesPF, fmt: 'moeda', largura: 16 }, { nome: 'Comissões PJ', v: m => m.comissoesPJ, fmt: 'moeda', largura: 16 },
       { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 16 }, { nome: 'Entradas', v: m => m.entradas, fmt: 'int' }
     ], meses), 'Mês a mês');
+
+    // 2b) Comissões por conta (todas as vendas) e o mesmo do período do relatório
+    const linhaConta = (r, tot) => ({ nome: r.nome, tipo: r.tipo ? r.tipo + ' · ' + TIPOS_CONTA[r.tipo] : '—', vendas: r.vendas, comissoes: r.comissoes, pct: tot ? r.comissoes / tot * 100 : null });
+    XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Comissões por conta', `Todas as vendas · PF ${fmtR(rTudo.comissoesPF || 0)} · PJ ${fmtR(rTudo.comissoesPJ || 0)} · ${geradoEm}`, [
+      { nome: 'Conta', v: x => x.nome, largura: 28, destaque: true }, { nome: 'Tipo', v: x => x.tipo, largura: 22 },
+      { nome: 'Vendas', v: x => x.vendas, fmt: 'int' }, { nome: 'Comissões', v: x => x.comissoes, fmt: 'moeda', largura: 16, destaque: true }, { nome: '% do total', v: x => x.pct, fmt: 'pct' }
+    ], (rTudo.porConta || []).map(r => linhaConta(r, rTudo.comissoes))), 'Comissões por conta');
+
+    // 2c) Por proprietário (pessoas e empresas donas dos carros): todas as vendas + carros em estoque agora
+    const cadastro = dados.proprietarios || [];
+    const ativosCars = cars.filter(c => !c.deletadoEm && (c.status || 'disponivel') !== 'vendido' && nomeProprietario(c.proprietario));
+    const chaveCarro = c => c.proprietarioId || chaveProprietario(c.proprietario);
+    const chaveLinha = r => r.id || chaveProprietario(r);
+    const linhasDono = (rTudo.porProprietario || []).map(r => {
+      const cad = cadastro.find(x => x._id === r.id) || acharProprietario(cadastro, r) || {};
+      return Object.assign({}, r, { telefone: cad.telefone || '', responsavel: cad.responsavel || '', estoque: ativosCars.filter(c => chaveCarro(c) === chaveLinha(r)).length });
+    });
+    for (const c of ativosCars) {   // donos com carro em estoque e nenhuma venda ainda
+      const k = chaveCarro(c);
+      if (linhasDono.some(r => chaveLinha(r) === k)) continue;
+      const cad = cadastro.find(x => x._id === c.proprietarioId) || c.proprietario;
+      linhasDono.push({ id: c.proprietarioId || '', nome: nomeProprietario(cad), tipo: tipoProprietario(cad), telefone: cad.telefone || '', responsavel: cad.responsavel || '', vendas: 0, faturamento: 0, comissoes: 0, estoque: ativosCars.filter(x => chaveCarro(x) === k).length });
+    }
+    XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas por proprietário', `Todas as vendas · PF ${fmtInt(rTudo.proprietariosPF.vendas)} · PJ ${fmtInt(rTudo.proprietariosPJ.vendas)} · ${geradoEm}`, [
+      { nome: 'Proprietário', v: x => x.nome, largura: 28, destaque: true }, { nome: 'Tipo', v: x => x.tipo === 'PJ' ? 'PJ · Empresa' : 'PF · Pessoa física', largura: 20 },
+      { nome: 'Responsável', v: x => x.responsavel, largura: 22 }, { nome: 'Telefone', v: x => x.telefone, largura: 16 },
+      { nome: 'Carros em estoque', v: x => x.estoque, fmt: 'int' }, { nome: 'Vendas', v: x => x.vendas, fmt: 'int' },
+      { nome: 'Valor vendido', v: x => x.faturamento, fmt: 'moeda', largura: 18 }, { nome: 'Comissões', v: x => x.comissoes, fmt: 'moeda', largura: 16, destaque: true }
+    ], linhasDono), 'Por proprietário');
 
     // 3) Vendas (todas)
     const vendas = vendasEfetivas(movs).slice().reverse();
@@ -317,8 +526,12 @@
       { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'KM', v: m => m.km, fmt: 'int' }, { nome: 'Cor', v: m => m.cor }, { nome: 'Câmbio', v: m => m.cambio },
       { nome: 'Estoque', v: m => ESTOQUES[m.estoque] }, { nome: 'Cidade', v: m => m.cidade, largura: 14 },
+      { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' },
       { nome: 'FIPE', v: m => m.fipe, fmt: 'moeda', largura: 15 }, { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 },
-      { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15, destaque: true }, { nome: 'Desconto s/ pedido', v: m => m.descontoPedido, fmt: 'moeda', largura: 15 },
+      { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15, destaque: true }, { nome: 'Comissão', v: m => m.comissao, fmt: 'moeda', largura: 15, destaque: true },
+      { nome: 'Comissão (%)', v: m => num(m.comissao) != null && m.valorVenda ? m.comissao / m.valorVenda * 100 : null, fmt: 'pct' },
+      { nome: 'Destino da comissão', v: m => textoDestinos(m.destinos, fmtInt), largura: 34 }, { nome: 'Comissão PF', v: m => somaTipo(m, 'PF'), fmt: 'moeda', largura: 14 }, { nome: 'Comissão PJ', v: m => somaTipo(m, 'PJ'), fmt: 'moeda', largura: 14 },
+      { nome: 'Desconto s/ pedido', v: m => m.descontoPedido, fmt: 'moeda', largura: 15 },
       { nome: 'Abaixo da FIPE', v: m => m.abaixoFipe, fmt: 'moeda', largura: 15 }, { nome: 'Custo', v: m => m.custo, fmt: 'moeda', largura: 15 },
       { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 15, destaque: true }, { nome: 'Margem (%)', v: m => num(m.lucro) != null && m.valorVenda ? m.lucro / m.valorVenda * 100 : null, fmt: 'pct' },
       { nome: 'Dias em estoque', v: m => m.diasEmEstoque, fmt: 'int' }, { nome: 'Combo', v: m => m.combo, largura: 18 }, { nome: 'Registrado por', v: m => m.usuario, largura: 24 }
@@ -329,7 +542,10 @@
       { nome: 'Carro', v: c => [c.marca, c.modelo].filter(Boolean).join(' '), largura: 22, destaque: true }, { nome: 'Versão', v: c => c.versao, largura: 20 },
       { nome: 'Ano', v: c => String(c.ano || ''), largura: 9, alinhar: 'center' }, { nome: 'KM', v: c => num(c.km), fmt: 'int' }, { nome: 'Estoque', v: c => ESTOQUES[c.estoque === 'loja' ? 'loja' : 'repasse'] },
       { nome: 'Situação', v: c => c.status === 'reservado' ? 'Reservado' : 'Disponível' }, { nome: 'Cidade', v: c => c.cidade, largura: 14 },
+      { nome: 'Proprietário', v: c => nomeProprietario(c.proprietario), largura: 24 }, { nome: 'PF/PJ', v: c => nomeProprietario(c.proprietario) ? tipoProprietario(c.proprietario) : '', alinhar: 'center' },
+      { nome: 'Responsável', v: c => (c.proprietario && c.proprietario.responsavel) || '', largura: 20 }, { nome: 'Telefone do proprietário', v: c => (c.proprietario && c.proprietario.telefone) || '', largura: 18 },
       { nome: 'FIPE', v: c => num(c.fipe), fmt: 'moeda', largura: 15 }, { nome: 'Preço pedido', v: c => num(c.preco), fmt: 'moeda', largura: 15 },
+      { nome: 'Comissão combinada', v: c => num(c.comissao), fmt: 'moeda', largura: 16 },
       { nome: 'Custo', v: c => num(c.custo), fmt: 'moeda', largura: 15 }, { nome: 'Entrada', v: c => dataExcel(inicioDoCarro(c)), fmt: 'dia', largura: 12 },
       { nome: 'Dias em estoque', v: c => c._dias, fmt: 'int', destaque: true }
     ], est.lista), 'Estoque atual');
@@ -340,7 +556,7 @@
       { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Tipo', v: m => TIPOS[m.tipo] || m.tipo, largura: 20, destaque: true },
       { nome: 'Carro', v: m => m.carro, largura: 22 }, { nome: 'Versão', v: m => m.versao, largura: 20 }, { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' },
       { nome: 'Estoque', v: m => ESTOQUES[m.estoque] }, { nome: 'FIPE', v: m => m.fipe, fmt: 'moeda', largura: 15 }, { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 },
-      { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15 }, { nome: 'Custo', v: m => m.custo, fmt: 'moeda', largura: 15 }, { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 15 },
+      { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15 }, { nome: 'Comissão', v: m => m.comissao, fmt: 'moeda', largura: 15 }, { nome: 'Custo', v: m => m.custo, fmt: 'moeda', largura: 15 }, { nome: 'Lucro', v: m => m.lucro, fmt: 'moeda', largura: 15 },
       { nome: 'Dias em estoque', v: m => m.diasEmEstoque, fmt: 'int' }, { nome: 'Combo', v: m => m.combo, largura: 18 }, { nome: 'Observação', v: m => m.origem === 'importado' ? 'Importado do estoque existente' : (m.obs || ''), largura: 28 },
       { nome: 'Registrado por', v: m => m.usuario, largura: 24 }
     ], todas), 'Movimentações');
@@ -375,7 +591,7 @@
     const a = rel.atual, b = rel.anterior, e = rel.estoque || {};
     const cards = [
       ['Vendas', fmtN(a.vendas), varTxt(a.vendas, b.vendas)], ['Faturamento', moeda(a.faturamento), varTxt(a.faturamento, b.faturamento)],
-      ['Ticket médio', moeda(a.ticketMedio), varTxt(a.ticketMedio, b.ticketMedio)], ['Lucro', a.lucro == null ? 'sem custo' : moeda(a.lucro), a.lucro == null ? 'informe o custo na venda' : varTxt(a.lucro, b.lucro)],
+      ['Comissões recebidas', a.comissoes == null ? 'sem comissão' : moeda(a.comissoes), a.comissoes == null ? 'informe a comissão na venda' : varTxt(a.comissoes, b.comissoes)], ['Lucro', a.lucro == null ? 'sem custo' : moeda(a.lucro), a.lucro == null ? 'informe o custo na venda' : varTxt(a.lucro, b.lucro)],
       ['Dias médios em estoque', a.diasMedio == null ? '—' : fmtN(a.diasMedio), ''], ['Entradas no estoque', fmtN(a.entradas), varTxt(a.entradas, b.entradas)],
       ['Removidos sem venda', fmtN(a.removidos), ''], ['Estoque atual', fmtN(e.qtd) + (e.qtd === 1 ? ' carro' : ' carros'), e.valorPedido ? moeda(e.valorPedido) + ' pedidos' : '']
     ];
@@ -429,9 +645,13 @@
     tabela('Indicadores comparados', ['Indicador', 'Período', 'Anterior', 'Variação'],
       indicadores(rel).map(k => [k.nome, k.fmt === 'moeda' ? moeda(k.atual) : k.fmt === 'pct' ? pct(k.atual) : fmtN(k.atual), k.fmt === 'moeda' ? moeda(k.antes) : k.fmt === 'pct' ? pct(k.antes) : fmtN(k.antes), k.var == null ? '—' : (k.var >= 0 ? '+' : '') + k.var.toFixed(1).replace('.', ',') + '%']),
       { extra: { columnStyles: { 1: dir, 2: dir, 3: dir } } });
-    tabela(`Vendas do período (${(rel.vendas || []).length})`, ['Data', 'Carro', 'Ano', 'Estoque', 'Pedido', 'Vendido por', 'Lucro', 'Dias'],
-      (rel.vendas || []).map(m => [dataBR(m.em), m.carro + (m.versao ? ' ' + m.versao : ''), m.ano, ESTOQUES[m.estoque] || '', moeda(m.preco), moeda(m.valorVenda), moeda(m.lucro), m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque)]),
-      { vazio: 'Nenhuma venda registrada no período.', extra: { columnStyles: { 4: dir, 5: dir, 6: dir, 7: dir }, styles: { fontSize: 7.5, cellPadding: 1.6, textColor: tinta, lineColor: [217, 207, 227], lineWidth: 0.15 } } });
+    if ((a.porConta || []).length) tabela('Comissões por conta', ['Conta', 'Tipo', 'Vendas', 'Comissões'],
+      a.porConta.map(r => [r.nome, r.tipo || '—', fmtN(r.vendas), moeda(r.comissoes)]), { extra: { columnStyles: { 2: dir, 3: dir } } });
+    if ((a.porProprietario || []).length) tabela('Vendas por proprietário', ['Proprietário', 'Tipo', 'Vendas', 'Valor vendido', 'Comissões'],
+      a.porProprietario.map(r => [r.nome, r.tipo, fmtN(r.vendas), moeda(r.faturamento), moeda(r.comissoes)]), { extra: { columnStyles: { 2: dir, 3: dir, 4: dir } } });
+    tabela(`Vendas do período (${(rel.vendas || []).length})`, ['Data', 'Carro', 'Ano', 'Estoque', 'Pedido', 'Vendido por', 'Comissão', 'Lucro', 'Dias'],
+      (rel.vendas || []).map(m => [dataBR(m.em), m.carro + (m.versao ? ' ' + m.versao : ''), m.ano, ESTOQUES[m.estoque] || '', moeda(m.preco), moeda(m.valorVenda), moeda(m.comissao), moeda(m.lucro), m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque)]),
+      { vazio: 'Nenhuma venda registrada no período.', extra: { columnStyles: { 4: dir, 5: dir, 6: dir, 7: dir, 8: dir }, styles: { fontSize: 7.5, cellPadding: 1.6, textColor: tinta, lineColor: [217, 207, 227], lineWidth: 0.15 } } });
     if ((rel.topMarcas || []).length) tabela('Marcas mais vendidas', ['Marca', 'Vendas', 'Faturamento'], rel.topMarcas.map(r => [r.nome, fmtN(r.vendas), moeda(r.faturamento)]), { extra: { columnStyles: { 1: dir, 2: dir } } });
     tabela('Carros parados há 60 dias ou mais', ['Carro', 'Ano', 'Estoque', 'Preço pedido', 'Dias no estoque'],
       ((rel.estoque || {}).parados || []).map(c => [c.carro + (c.versao ? ' ' + c.versao : ''), c.ano, ESTOQUES[c.estoque] || '', moeda(c.preco), fmtN(c.dias)]),
@@ -448,7 +668,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, inicioDoCarro, movimento, movimentosIniciais, vendasEfetivas, ordenar,
-    resumo, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
+    TIPOS, ESTOQUES, TIPOS_CONTA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

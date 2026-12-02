@@ -118,20 +118,27 @@ function combosSalvos() {
         } }, 'Abrir') : null,
         cb.status !== 'vendido' ? h('button', { class: 'btn', onclick: async () => {
           if (!cars.length) { toast('Os carros deste combo não estão mais no estoque'); return; }
-          const venda = await vendaBox(null, { combo: cb.titulo || 'Combo', valor: parseNum(cb.valor) });
+          // comissão do combo vem sugerida pela soma das comissões combinadas dos carros
+          const comCombinada = cars.filter(c => parseNum(c.comissao) != null);
+          const venda = await vendaBox(null, { combo: cb.titulo || 'Combo', valor: parseNum(cb.valor), comissao: comCombinada.length ? comCombinada.reduce((a, c) => a + parseNum(c.comissao), 0) : null });
           if (!venda) return;
           try {
-            // divide o valor do combo entre os carros, na proporção do preço pedido de cada um
+            // divide o valor e a comissão do combo entre os carros, na proporção do preço pedido de cada um
             const totalPedido = cars.reduce((a, c) => a + (parseNum(c.preco) || 0), 0);
-            let resto = venda.valorVenda;
+            const peso = c => totalPedido ? (parseNum(c.preco) || 0) / totalPedido : 1 / cars.length;
+            let resto = venda.valorVenda, restoCom = venda.comissao;
             for (const [i, c] of cars.entries()) {
-              const parte = i === cars.length - 1 ? resto : Math.round(totalPedido ? venda.valorVenda * (parseNum(c.preco) || 0) / totalPedido : venda.valorVenda / cars.length);
-              resto -= parte;
-              const patch = { status: 'vendido', vendidoEm: nowISO(), valorVenda: parte, historico: comHistorico(c, `Vendido no combo "${cb.titulo}" (combo por ${fmtN(venda.valorVenda)}, parte deste carro ${fmtN(parte)})`) };
+              const ultimo = i === cars.length - 1;
+              const parte = ultimo ? resto : Math.round(venda.valorVenda * peso(c));
+              const parteCom = venda.comissao == null ? null : ultimo ? restoCom : Math.round(venda.comissao * peso(c));
+              resto -= parte; if (parteCom != null) restoCom -= parteCom;
+              const destCarro = parteCom == null ? [] : RG.escalarDestinos(venda.destinos, parteCom);   // mesma divisão entre contas, na parte deste carro
+              const patch = Object.assign({ status: 'vendido', vendidoEm: nowISO(), valorVenda: parte, comissaoRecebida: parteCom,
+                historico: comHistorico(c, `Vendido no combo "${cb.titulo}" (combo por ${fmtN(venda.valorVenda)}, parte deste carro ${fmtN(parte)}` + (parteCom != null ? `, comissão ${fmtN(parteCom)}` : '') + ')') }, destinosNoCarro({ destinos: destCarro }));
               await atualizar(c._id, patch);
-              registrarMov('venda', Object.assign({}, c, patch), { valorVenda: parte, combo: cb.titulo || 'Combo' });
+              registrarMov('venda', Object.assign({}, c, patch), { valorVenda: parte, comissao: parteCom, combo: cb.titulo || 'Combo', destinos: destCarro });
             }
-            await S.db.collection('combos').doc(cb._id).update({ status: 'vendido', vendidoEm: nowISO(), valorVendido: venda.valorVenda });
+            await S.db.collection('combos').doc(cb._id).update({ status: 'vendido', vendidoEm: nowISO(), valorVendido: venda.valorVenda, comissaoRecebida: venda.comissao, comissaoDestinos: venda.destinos || [] });
             if (S.combo.docId === cb._id) S.combo = novoComboState();
             toast('Combo marcado como vendido');
           } catch (e) { toast(dbErro(e)); }

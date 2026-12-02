@@ -14,7 +14,10 @@ const DEFAULT_CFG = {
   telefone: '27 90000-0000',
   lojaRodape: 'Venha fazer um test drive. Nossa loja está localizada no Shopping Mestre Álvaro, entre Vitória e Serra. Analisamos seu usado na troca, financiamos com as menores taxas e dividimos a entrada no cartão de crédito.',
   assinatura: 'CARRU - Soluções automotivas.',
-  modelosLoja: MODELOS_LOJA_PADRAO   // exemplos reais de texto da loja para a IA (js/modelos-texto.js; editável em Configurações)
+  modelosLoja: MODELOS_LOJA_PADRAO,  // exemplos reais de texto da loja para a IA (js/modelos-texto.js; editável em Configurações)
+  // Contas que recebem a comissão (editáveis em Configurações). O id não muda ao renomear, então os totais não se dividem.
+  // pct = divisão padrão (% da comissão que já vem marcada para a conta na venda; 0 = preencher na hora)
+  contas: [{ id: 'pf', nome: 'Pessoa Física', tipo: 'PF', pct: 0 }, { id: 'pj', nome: 'Pessoa Jurídica', tipo: 'PJ', pct: 0 }]
 };
 const ESTADOS = { otimo: 'Ótimo', bom: 'Bom', regular: 'Regular', ruim: 'Ruim' };
 const CAMBIOS = ['Automático', 'Mecânico', 'CVT', 'Automatizado'];
@@ -34,6 +37,8 @@ const S = {
   lista: { ids: [], picked: new Set() },
   combo: { ids: [], picked: new Set(), titulo: 'CARROS BARATOS', valor: '', docId: null, novo: null },
   combos: new Map(),
+  proprietarios: new Map(),                    // pessoas e empresas donas dos carros (telas/proprietarios.js)
+  donoId: null, donoBusca: '', donoTipo: 'todos',
   movs: [], movsLoaded: false,                 // movimentações (entradas, vendas, remoções) para os relatórios
   relatorios: new Map(),                       // relatórios salvos (ficam até alguém apagar)
   planilha: null, planilhaStatus: null,        // link secreto da planilha ao vivo e se ele já responde

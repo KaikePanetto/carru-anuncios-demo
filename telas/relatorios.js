@@ -24,7 +24,7 @@ async function baixarExcel(rel) {
   try {
     await carregarLib(LIB_XLSX);
     const r = rel || RG.criarRelatorio(S.movs, todosCarros(), { tipo: 'mensal', fmtR });
-    window.XLSX.writeFile(RG.gerarPlanilha(window.XLSX, { movs: S.movs, cars: todosCarros(), rel: r, fmtR }), nomeArquivo('CARRU ' + r.rotulo) + '.xlsx', { compression: true });
+    window.XLSX.writeFile(RG.gerarPlanilha(window.XLSX, { movs: S.movs, cars: todosCarros(), rel: r, fmtR, proprietarios: [...S.proprietarios.values()] }), nomeArquivo('CARRU ' + r.rotulo) + '.xlsx', { compression: true });
   } catch { toast('Não consegui gerar a planilha. Verifique a internet e tente de novo.'); }
 }
 // Fechamento automático: ao abrir o app num mês novo, salva o relatório do mês anterior (uma vez só)
@@ -71,9 +71,11 @@ function stat(label, valor, nota, varPct) {
 function graficoMeses(meses, campo) {
   const W = 640, H = 230, L = 8, R = 8, T = 22, B = 26, ch = H - T - B, max = Math.max(1, ...meses.map(m => m[campo] || 0));
   const slot = (W - L - R) / meses.length, bw = Math.min(34, slot * 0.6);
-  const fmtV = v => campo === 'faturamento' ? (v >= 1000 ? fmtN(Math.round(v / 1000)) + ' mil' : fmtN(v)) : fmtN(v);
+  const dinheiro = campo === 'faturamento' || campo === 'comissoes';
+  const NOMES_GRAFICO = { faturamento: 'Faturamento', comissoes: 'Comissões', vendas: 'Vendas' };
+  const fmtV = v => dinheiro ? (v >= 1000 ? fmtN(Math.round(v / 1000)) + ' mil' : fmtN(v)) : fmtN(v);
   const NS = 'http://www.w3.org/2000/svg', el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': (campo === 'faturamento' ? 'Faturamento' : 'Vendas') + ' nos últimos 12 meses', class: 'chart' });
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': (NOMES_GRAFICO[campo] || 'Vendas') + ' nos últimos 12 meses', class: 'chart' });
   for (let i = 1; i <= 3; i++) { const y = T + ch - ch * i / 3; svg.append(el('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'grid' })); }
   svg.append(el('line', { x1: L, x2: W - R, y1: T + ch, y2: T + ch, class: 'axis' }));
   const tip = h('div', { class: 'tip', hidden: true });
@@ -83,13 +85,38 @@ function graficoMeses(meses, campo) {
     if (hgt > 0) svg.append(el('path', { d: `M${x},${T + ch} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${T + ch} Z`, class: 'bar' + (i === iUlt ? ' atual' : '') }));
     const lab = el('text', { x: x + bw / 2, y: H - 8, class: 'lbl', 'text-anchor': 'middle' }); lab.textContent = m.rotulo; svg.append(lab);
     if (v > 0 && (i === iMax || i === iUlt)) { const t = el('text', { x: x + bw / 2, y: y - 6, class: 'val', 'text-anchor': 'middle' }); t.textContent = fmtV(v); svg.append(t); }
-    const hit = el('rect', { x: L + i * slot, y: T, width: slot, height: ch + B - 4, class: 'hit', tabindex: 0, 'aria-label': `${m.rotulo}: ${campo === 'faturamento' ? fmtR(v) : v + ' vendas'}` });
+    const hit = el('rect', { x: L + i * slot, y: T, width: slot, height: ch + B - 4, class: 'hit', tabindex: 0, 'aria-label': `${m.rotulo}: ${dinheiro ? fmtR(v) : v + ' vendas'}` });
     const mostra = () => { tip.hidden = false; fill(tip, h('b', null, RG.rotuloMes(m.chave, true)), h('div', null, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'} · ${fmtR(m.faturamento)}`), m.lucro != null ? h('div', null, 'Lucro ' + fmtR(m.lucro)) : null, h('div', { class: 'muted' }, `${m.entradas} ${m.entradas === 1 ? 'entrada' : 'entradas'}`)); tip.style.left = Math.min(78, Math.max(2, (i + 0.5) / meses.length * 100 - 10)) + '%'; };
     hit.addEventListener('mouseenter', mostra); hit.addEventListener('focus', mostra); hit.addEventListener('touchstart', mostra, { passive: true });
     hit.addEventListener('mouseleave', () => { tip.hidden = true; }); hit.addEventListener('blur', () => { tip.hidden = true; });
     svg.append(hit);
   });
   return h('div', { class: 'chart-wrap' }, svg, tip);
+}
+// Quanto da comissão foi para cada conta e o total em PF e PJ (r = resultado de RG.resumo ou relatório salvo)
+function blocoContas(r) {
+  const lista = r.porConta || [];
+  if (r.comissoes == null) return h('div', { class: 'small muted' }, 'Nenhuma comissão informada no período.');
+  return h('div', { class: 'stack' },
+    h('div', { class: 'stats' },
+      stat('Em conta PF', fmtR(r.comissoesPF || 0), RG.TIPOS_CONTA.PF),
+      stat('Em conta PJ', fmtR(r.comissoesPJ || 0), RG.TIPOS_CONTA.PJ),
+      r.comissoesSemConta ? stat('Sem conta informada', fmtR(r.comissoesSemConta), 'corrija a venda para dividir') : null),
+    tabelaHTML([{ nome: 'Conta', v: x => x.nome }, { nome: 'Tipo', v: x => x.tipo || '—' }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) },
+      { nome: 'Comissões', num: true, v: x => fmtR(x.comissoes) }, { nome: '% do total', num: true, v: x => r.comissoes ? fmtPct(x.comissoes / r.comissoes * 100) : '—' }], lista, 'Nenhuma comissão informada no período.'));
+}
+// Vendas por proprietário (pessoa física ou empresa) e totais PF / PJ
+function blocoDonos(r) {
+  const lista = r.porProprietario || [], pf = r.proprietariosPF, pj = r.proprietariosPJ, sem = r.semProprietario;
+  if (!r.vendas) return h('div', { class: 'small muted' }, 'Nenhuma venda no período.');
+  return h('div', { class: 'stack' },
+    pf ? h('div', { class: 'stats' },
+      stat('Carros de pessoas (PF)', fmtN(pf.vendas) + (pf.vendas === 1 ? ' venda' : ' vendas'), fmtR(pf.faturamento) + ' · comissões ' + fmtR(pf.comissoes)),
+      stat('Carros de empresas (PJ)', fmtN(pj.vendas) + (pj.vendas === 1 ? ' venda' : ' vendas'), fmtR(pj.faturamento) + ' · comissões ' + fmtR(pj.comissoes)),
+      sem && sem.vendas ? stat('Sem proprietário', fmtN(sem.vendas) + (sem.vendas === 1 ? ' venda' : ' vendas'), 'adicione o proprietário no carro') : null) : null,
+    tabelaHTML([{ nome: 'Proprietário', v: x => x.id && S.proprietarios.has(x.id) ? h('a', { href: '#', onclick: e => { e.preventDefault(); go('proprietario', { donoId: x.id }); } }, x.nome) : x.nome },
+      { nome: 'Tipo', v: x => x.tipo === 'PJ' ? 'Empresa' : 'Pessoa física' }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) },
+      { nome: 'Valor vendido', num: true, v: x => fmtR(x.faturamento) }, { nome: 'Comissões', num: true, v: x => fmtR(x.comissoes) }], lista, 'Nenhuma venda com proprietário informado no período.'));
 }
 function tabelaHTML(colunas, linhas, vazio) {
   if (!linhas.length) return h('div', { class: 'small muted' }, vazio || 'Nada por aqui ainda.');
@@ -104,13 +131,18 @@ function blocoRelatorio(rel) {
     h('div', { class: 'stats' },
       stat('Vendas', fmtN(rel.atual.vendas), 'vs ' + rel.nomeAnterior, RG.variacao(rel.atual.vendas, rel.anterior.vendas)),
       stat('Faturamento', fmtR(rel.atual.faturamento), 'vs ' + rel.nomeAnterior, RG.variacao(rel.atual.faturamento, rel.anterior.faturamento)),
+      stat('Comissões recebidas', rel.atual.comissoes == null ? 'sem comissão' : fmtR(rel.atual.comissoes), rel.atual.comissoes == null ? 'informe a comissão nas vendas' : 'vs ' + rel.nomeAnterior, rel.atual.comissoes == null ? null : RG.variacao(rel.atual.comissoes, rel.anterior.comissoes)),
       stat('Lucro', rel.atual.lucro == null ? 'sem custo' : fmtR(rel.atual.lucro), rel.atual.lucro == null ? 'informe o custo nas vendas' : `${rel.atual.vendasComCusto} vendas com custo`),
       stat('Dias médios em estoque', rel.atual.diasMedio == null ? '—' : fmtN(rel.atual.diasMedio))),
     h('div', { class: 'notice info' }, rel.texto),
     h('h3', null, 'Indicadores comparados'),
     tabelaHTML([{ nome: 'Indicador', v: k => k.nome }, { nome: 'Período', num: true, v: f }, { nome: 'Anterior', num: true, v: fa }, { nome: 'Variação', num: true, v: k => k.var == null ? '—' : (k.var >= 0 ? '+' : '') + fmtPct(k.var) }], kp),
+    h('h3', null, 'Comissões por conta'),
+    blocoContas(rel.atual),
+    h('h3', null, 'Vendas por proprietário'),
+    blocoDonos(rel.atual),
     h('h3', null, `Vendas do período (${rel.vendas.length})`),
-    tabelaHTML([{ nome: 'Data', v: m => new Date(m.em).toLocaleDateString('pt-BR') }, { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Estoque', v: m => RG.ESTOQUES[m.estoque] }, { nome: 'Vendido por', num: true, v: m => fmtR(m.valorVenda) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Dias', num: true, v: m => m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque) }],
+    tabelaHTML([{ nome: 'Data', v: m => new Date(m.em).toLocaleDateString('pt-BR') }, { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Estoque', v: m => RG.ESTOQUES[m.estoque] }, { nome: 'Vendido por', num: true, v: m => fmtR(m.valorVenda) }, { nome: 'Comissão', num: true, v: m => m.comissao == null ? '—' : fmtR(m.comissao) }, { nome: 'Para onde foi', v: m => RG.textoDestinos(m.destinos, fmtN) || '—' }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Dias', num: true, v: m => m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque) }],
       rel.vendas.slice().reverse(), 'Nenhuma venda no período.'));
 }
 function vRelatorios() {
@@ -142,6 +174,9 @@ function vRelatorios() {
       h('div', { class: 'stats' },
         stat('Vendas', fmtN(r.vendas), vs, ra ? RG.variacao(r.vendas, ra.vendas) : null),
         stat('Faturamento', fmtR(r.faturamento), vs, ra ? RG.variacao(r.faturamento, ra.faturamento) : null),
+        stat('Comissões recebidas', r.comissoes == null ? 'sem comissão' : fmtR(r.comissoes),
+          r.comissoes == null ? 'informe a comissão nas vendas' : `média ${fmtR(r.comissaoMedia)} por carro` + (r.vendasComComissao < r.vendas ? ` · ${r.vendasComComissao} de ${r.vendas} vendas com comissão` : ''),
+          ra && r.comissoes != null ? RG.variacao(r.comissoes, ra.comissoes) : null),
         stat('Ticket médio', r.ticketMedio == null ? '—' : fmtR(r.ticketMedio)),
         stat('Lucro', r.lucro == null ? 'sem custo' : fmtR(r.lucro), r.lucro == null ? 'informe o custo nas vendas' : `${r.vendasComCusto} de ${r.vendas} vendas com custo · margem ${fmtPct(r.margemLucro)}`),
         stat('Dias médios até vender', r.diasMedio == null ? '—' : fmtN(r.diasMedio) + ' dias'),
@@ -149,11 +184,13 @@ function vRelatorios() {
         stat('Estoque atual', `${fmtN(est.qtd)} ${est.qtd === 1 ? 'carro' : 'carros'}`, `${fmtR(est.valorPedido)} em preço pedido`),
         stat('Parados há 60+ dias', fmtN(est.parados.length), est.parados.length ? 'veja a lista abaixo' : 'nenhum')),
       h('section', { class: 'card stack' },
-        h('div', { class: 'spread' }, h('h3', null, (R.grafico === 'faturamento' ? 'Faturamento' : 'Vendas') + ' nos últimos 12 meses'),
-          seg([['faturamento', 'Faturamento'], ['vendas', 'Vendas']], R.grafico, v => { R.grafico = v; render(); }, 'Medida do gráfico')),
+        h('div', { class: 'spread' }, h('h3', null, ({ faturamento: 'Faturamento', comissoes: 'Comissões' }[R.grafico] || 'Vendas') + ' nos últimos 12 meses'),
+          seg([['faturamento', 'Faturamento'], ['comissoes', 'Comissões'], ['vendas', 'Vendas']], R.grafico, v => { R.grafico = v; render(); }, 'Medida do gráfico')),
         graficoMeses(meses, R.grafico),
         h('details', null, h('summary', { class: 'small' }, 'Ver em tabela'),
-          tabelaHTML([{ nome: 'Mês', v: m => RG.rotuloMes(m.chave, true) }, { nome: 'Vendas', num: true, v: m => fmtN(m.vendas) }, { nome: 'Faturamento', num: true, v: m => fmtR(m.faturamento) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Entradas', num: true, v: m => fmtN(m.entradas) }], meses.slice().reverse()))),
+          tabelaHTML([{ nome: 'Mês', v: m => RG.rotuloMes(m.chave, true) }, { nome: 'Vendas', num: true, v: m => fmtN(m.vendas) }, { nome: 'Faturamento', num: true, v: m => fmtR(m.faturamento) }, { nome: 'Comissões', num: true, v: m => m.comissoes == null ? '—' : fmtR(m.comissoes) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Entradas', num: true, v: m => fmtN(m.entradas) }], meses.slice().reverse()))),
+      h('section', { class: 'card stack' }, h('h3', null, 'Comissões por conta no período'), blocoContas(r)),
+      h('section', { class: 'card stack' }, h('h3', null, 'Vendas por proprietário no período'), blocoDonos(r)),
       h('div', { class: 'grid2', style: 'align-items:start' },
         h('section', { class: 'card stack' }, h('h3', null, 'Mais vendidos no período'),
           tabelaHTML([{ nome: 'Carro', v: x => x.nome }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) }, { nome: 'Faturamento', num: true, v: x => fmtR(x.faturamento) }], RG.ranking(r.lista, 'carro'), 'Nenhuma venda no período.'),
@@ -200,6 +237,8 @@ function vRelatorios() {
         { nome: 'Tipo', v: m => h('span', { class: 'chip ' + ({ venda: 'good', remocao: 'bad', venda_desfeita: 'warn' }[m.tipo] || '') }, RG.TIPOS[m.tipo] || m.tipo) },
         { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Estoque', v: m => RG.ESTOQUES[m.estoque] },
         { nome: 'Valor', num: true, v: m => m.tipo === 'venda' ? fmtR(m.valorVenda) : m.preco ? fmtR(m.preco) : '—' },
+        { nome: 'Comissão', num: true, v: m => m.tipo === 'venda' && m.comissao != null ? fmtR(m.comissao) : '—' },
+        { nome: 'Para onde foi', v: m => m.tipo === 'venda' ? (RG.textoDestinos(m.destinos, fmtN) || '—') : '—' },
         { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) },
         { nome: 'Por', v: m => m.origem === 'importado' ? 'importado' : (m.usuario || '').split('@')[0] || '—' }
       ], lista.slice(0, 300), 'Nenhuma movimentação encontrada.'));

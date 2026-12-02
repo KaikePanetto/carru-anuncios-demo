@@ -16,8 +16,15 @@ function vConfig() {
   return h('div', { class: 'stack' },
     h('h1', null, 'Configurações'),
     !S.admin ? h('div', { class: 'notice info' }, 'Só o administrador pode alterar as configurações.') : null,
+    // Aparência: vale só para este aparelho e não precisa salvar (js/tema.js)
+    window.CARRU_TEMA ? h('section', { class: 'card stack' }, h('h3', null, 'Aparência'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Tema do app' },
+        ...[['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(([v, l]) =>
+          h('button', { type: 'button', 'aria-pressed': String(window.CARRU_TEMA.escolha() === v), onclick: () => { window.CARRU_TEMA.definir(v); render(); } }, l))),
+      h('div', { class: 'muted small' }, 'Automático segue o tema do celular ou do computador. A escolha vale só para este aparelho. O botão de sol/lua no topo também troca o tema.')) : null,
     h('section', { class: 'card stack' }, h('h3', null, 'Margem'),
       inp('margemMin', 'Margem mínima para sugerir (% abaixo da FIPE)', false, 'A margem só é sugerida quando o carro também está em estado ótimo ou bom.')),
+    secaoContas(f),
     h('section', { class: 'card stack' }, h('h3', null, 'Repasse'),
       inp('aviso', 'Aviso de repasse (em itálico no fim dos textos)', true),
       inp('listaAbertura', 'Abertura da lista'), inp('listaChamada', 'Chamada da lista'), inp('listaFecho', 'Fechamento da lista', true),
@@ -41,6 +48,7 @@ function vConfig() {
       h('button', { class: 'btn primary', onclick: async () => {
         const m = parseNum(f.margemMin); if (m == null || m < 0 || m > 100) { toast('Margem mínima deve ser um número de 0 a 100'); return; }
         f.margemMin = m;
+        const erroContas = validarContas(f.contas); if (erroContas) { toast(erroContas); return; }
         try { await S.db.doc('config/geral').set(f); toast('Configurações salvas'); } catch (e) { toast(dbErro(e)); }
       } }, 'Salvar configurações')) : null,
     h('section', { class: 'card stack' }, h('h3', null, 'Uso'), uso),
@@ -59,6 +67,50 @@ function vConfig() {
     window.CARRU_LOGOUT ? h('section', { class: 'card stack' }, h('h3', null, 'Conta'),
       h('div', { class: 'muted small' }, 'Conectado como ' + (window.CARRU_EMAIL ? window.CARRU_EMAIL() : '')),
       h('div', { class: 'actions' }, h('button', { class: 'btn danger', onclick: () => window.CARRU_LOGOUT() }, 'Sair da conta'))) : null);
+}
+
+// ---------- Contas da comissão (PF / PJ) ----------
+// Edita f.contas (cópia das configurações); grava junto com "Salvar configurações".
+function secaoContas(f) {
+  f.contas = JSON.parse(JSON.stringify(contasComissao())).map(x => Object.assign({ pct: 0 }, x));
+  const corpo = h('div', { class: 'stack' });
+  const desenhar = () => {
+    const totPct = f.contas.reduce((a, x) => a + (parseNum(x.pct) || 0), 0);
+    fill(corpo,
+      f.contas.map((x, i) => h('div', { class: 'conta-linha' },
+        h('div', { class: 'field' }, h('label', { for: 'ct-nome-' + i }, 'Nome da conta'),
+          h('input', { id: 'ct-nome-' + i, type: 'text', value: x.nome, placeholder: 'Ex.: PJ CARRU · Itaú', disabled: S.admin ? null : true, oninput: e => { x.nome = e.target.value; } })),
+        h('div', { class: 'field' }, h('label', { for: 'ct-tipo-' + i }, 'Tipo'),
+          h('select', { id: 'ct-tipo-' + i, disabled: S.admin ? null : true, onchange: e => { x.tipo = e.target.value; } },
+            Object.entries(RG.TIPOS_CONTA).map(([v, l]) => h('option', { value: v, selected: x.tipo === v ? 'selected' : null }, `${v} · ${l}`)))),
+        h('div', { class: 'field' }, h('label', { for: 'ct-pct-' + i }, 'Divisão padrão (%)'),
+          h('input', { id: 'ct-pct-' + i, type: 'text', inputmode: 'decimal', value: parseNum(x.pct) ? String(x.pct).replace('.', ',') : '', placeholder: '0', disabled: S.admin ? null : true,
+            oninput: e => { const v = parseFloat(String(e.target.value).replace(',', '.')); x.pct = isFinite(v) ? v : 0; aviso.textContent = textoPct(); } })),
+        S.admin && f.contas.length > 1 ? h('button', { class: 'btn danger', type: 'button', 'aria-label': 'Remover conta ' + (x.nome || ''), onclick: () => { f.contas.splice(i, 1); desenhar(); } }, 'Remover') : h('span'))),
+      aviso,
+      S.admin ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { f.contas.push({ id: 'c' + Date.now().toString(36), nome: '', tipo: 'PJ', pct: 0 }); desenhar(); } }, '+ Adicionar conta')) : null);
+    aviso.textContent = textoPct(totPct);
+  };
+  const textoPct = () => {
+    const t = f.contas.reduce((a, x) => a + (parseNum(x.pct) || 0), 0);
+    return t === 0 ? 'Sem divisão padrão: na venda você digita quanto vai para cada conta.'
+      : t === 100 ? 'Divisão padrão: 100% da comissão já vem dividida na venda (dá para mudar na hora).'
+      : t < 100 ? `Divisão padrão soma ${String(t).replace('.', ',')}%. O resto fica para preencher na venda.`
+      : `A divisão padrão soma ${String(t).replace('.', ',')}%, passou de 100%. Ajuste antes de salvar.`;
+  };
+  const aviso = h('div', { class: 'notice info small' });
+  desenhar();
+  return h('section', { class: 'card stack' }, h('h3', null, 'Contas da comissão (PF / PJ)'),
+    h('div', { class: 'muted small' }, 'Para onde vai a comissão de cada venda. Na venda, você diz quanto vai para cada conta; a divisão padrão já preenche os valores. Renomear uma conta não muda os totais que ela já tem nos relatórios.'),
+    corpo);
+}
+function validarContas(contas) {
+  if (!Array.isArray(contas) || !contas.length) return 'Cadastre pelo menos uma conta da comissão';
+  if (contas.some(x => !String(x.nome || '').trim())) return 'Dê um nome para cada conta da comissão';
+  const t = contas.reduce((a, x) => a + (parseNum(x.pct) || 0), 0);
+  if (t > 100) return 'A divisão padrão das contas passou de 100%';
+  contas.forEach(x => { x.nome = String(x.nome).trim(); x.pct = Math.max(0, Number(x.pct) || 0); });
+  return null;
 }
 
 // Registro da tela
