@@ -22,7 +22,8 @@ function vCarro() {
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Escrevendo... (pode levar até 1 minuto)';
     try {
       if (kind === 'grupo') {
-        const r = await iaParagrafo(c);
+        const r = await iaParagrafo(c, S.ajusteIA || '');
+        if (!String(r.paragrafo || '').trim()) throw Object.assign(new Error('vazio'), { code: 'empty_completion' });
         await atualizar(c._id, { historico: comHistorico(c, 'Nova versão do texto do anúncio gerada pela IA'), textos: Object.assign({}, T, { paragrafo: String(r.paragrafo || T.paragrafo || ''), resumoCurto: String(r.resumoCurto || T.resumoCurto || '') }) });
       } else {
         const r = await iaCatalogo(c, S.ajusteIA || '');
@@ -56,15 +57,21 @@ function vCarro() {
     const txt = textoGrupo(c);
     const b = h('button', { class: 'btn' }, 'Gerar outra versão');
     b.onclick = () => regen(b, 'grupo'); busyBtn(b, 'grupo');
+    const falhouGrupo = S.falhaTexto && S.falhaTexto.chave === 'grupo' + c._id ? S.falhaTexto.m : null;
     copyMain = { txt, label: 'Anúncio', btn: 'Copiar anúncio' };
     add(panel,
       !T.paragrafo ? h('div', { class: 'notice warn' }, 'Ainda não há texto sobre o estado do carro. Toque em "Gerar outra versão" ou escreva em Editar.') : null,
       h('button', { class: 'btn primary block', onclick: () => { copyText(txt, 'Anúncio'); registrarCopia(c); } }, 'Copiar anúncio'),
       bubble(txt, 'Anúncio', () => registrarCopia(c)),
       h('div', { class: 'muted small' }, 'Dica: toque no texto para copiar tudo.'),
+      // pedido opcional para a próxima versão da IA (ex.: "mais animado", "destacar que é único dono")
+      h('div', { class: 'field' }, h('label', { for: 't-ajuste-grupo' }, 'Pedir ajuste à IA (opcional)'),
+        h('input', { id: 't-ajuste-grupo', type: 'text', value: S.ajusteIA || '', placeholder: 'Ex.: mais animado, destacar que é único dono, citar o teto solar',
+          oninput: e => { S.ajusteIA = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } } })),
+      h('div', { class: 'muted small' }, 'A IA reescreve o texto do estado seguindo o seu pedido, mas só com as informações do carro.'),
       h('div', { class: 'actions' }, b),
-      h('div', { class: 'muted small' }, motivoMargem(c)),
-      blocoComentarios(c));
+      falhouGrupo && S.writing !== 'grupo' + c._id ? h('div', { class: 'notice bad', role: 'status' }, h('b', null, 'Não consegui escrever o texto agora. '), falhouGrupo) : null,
+      h('div', { class: 'muted small' }, motivoMargem(c)));
   } else {
     const has = T.catalogoDesc;
     const b = h('button', { class: 'btn' + (has ? '' : ' primary') }, has ? 'Gerar outra versão' : 'Escrever com IA');
@@ -220,29 +227,6 @@ function vCarro() {
         panel)),
     copyMain && copyMain.txt ? h('div', { class: 'copybar' },
       h('button', { class: 'btn primary block', onclick: () => { copyText(copyMain.txt, copyMain.label); registrarCopia(c); } }, copyMain.btn)) : null);
-}
-// Comentários extras do anúncio do grupo (texto livre do vendedor, sem IA): editar direto na tela do carro
-function blocoComentarios(c) {
-  const T = c.textos || {}, id = 'coment' + c._id, atual = String(T.comentarios || '');
-  if (S.editando !== id) return h('div', { class: 'card stack', style: 'padding:12px' },
-    h('div', { class: 'spread' }, h('b', null, 'Comentários extras no anúncio'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => { S.editando = id; S.editRascunho = atual; render(); setTimeout(() => document.getElementById('c-comentarios')?.focus(), 0); } }, atual.trim() ? 'Editar' : '+ Adicionar')),
-    h('div', { class: 'small ' + (atual.trim() ? '' : 'muted'), style: 'white-space:pre-wrap' }, atual.trim() || 'Personalize o anúncio deste carro: aceita troca, laudo aprovado, chave reserva... Entra depois do texto do estado.'));
-  const ta = h('textarea', { id: 'c-comentarios', rows: 4, value: S.editRascunho ?? atual, placeholder: 'Ex.: Aceita troca em carro de menor valor. Laudo cautelar aprovado.', oninput: e => { S.editRascunho = e.target.value; } });
-  const sair = () => { S.editando = null; S.editRascunho = null; render(); };
-  return h('div', { class: 'card stack', style: 'padding:12px' },
-    h('label', { for: 'c-comentarios' }, h('b', null, 'Comentários extras no anúncio')),
-    ta,
-    h('div', { class: 'muted small' }, 'Vai do jeito que você escrever. Use *asteriscos* para negrito. A IA não mexe aqui.'),
-    h('div', { class: 'actions end' },
-      h('button', { class: 'btn', type: 'button', onclick: sair }, 'Cancelar'),
-      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-        const v = ta.value.trim();
-        try {
-          await atualizar(c._id, { textos: Object.assign({}, T, { comentarios: v }), historico: comHistorico(c, v ? 'Comentários extras do anúncio alterados' : 'Comentários extras do anúncio retirados') });
-          toast('Comentários salvos'); sair();
-        } catch (e) { toast(dbErro(e)); }
-      } }, 'Salvar')));
 }
 // Comprador do carro vendido (mesmo cadastro de pessoas e empresas): mostra, adiciona ou troca
 function blocoCompradorCarro(c) {

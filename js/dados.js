@@ -288,7 +288,6 @@ function diffHistorico(antes, depois) {
   const va = (antes.videos || []).length, vb = (depois.videos || []).length;
   if (va !== vb) out.push(`Vídeos: ${va} → ${vb}`);
   if (((antes.textos || {}).paragrafo || '') !== ((depois.textos || {}).paragrafo || '')) out.push('Texto do estado do carro alterado');
-  if (((antes.textos || {}).comentarios || '').trim() !== ((depois.textos || {}).comentarios || '').trim()) out.push((depois.textos || {}).comentarios ? 'Comentários extras do anúncio alterados' : 'Comentários extras do anúncio retirados');
   if ((antes.margemModo || 'auto') !== (depois.margemModo || 'auto')) out.push(`Margem no anúncio: ${{ auto: 'automática', sim: 'mostrar', nao: 'não mostrar' }[depois.margemModo || 'auto']}`);
   return out;
 }

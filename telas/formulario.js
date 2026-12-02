@@ -422,11 +422,6 @@ function vForm() {
     h('section', { class: 'card stack' }, margemBox,
       h('div', { class: 'field' + (D.aiFields.has('paragrafo') ? ' ai' : '') }, h('label', { for: 'f-paragrafo' }, 'Texto do estado do carro (vai no anúncio do grupo)'),
         h('textarea', { id: 'f-paragrafo', rows: 4, value: par.paragrafo || '', oninput: e => { par.paragrafo = e.target.value; D.aiFields.delete('paragrafo'); } })),
-      // Personalização do anúncio deste carro: texto livre, sem IA, entra logo depois do texto do estado
-      h('div', { class: 'field' }, h('label', { for: 'f-comentarios' }, 'Comentários extras no anúncio (opcional)'),
-        h('textarea', { id: 'f-comentarios', rows: 3, value: par.comentarios || '', placeholder: 'Ex.: Aceita troca em carro de menor valor. Laudo cautelar aprovado. Chave reserva e manual.',
-          oninput: e => { par.comentarios = e.target.value; } }),
-        h('div', { class: 'muted small' }, 'Vai no anúncio do grupo do jeito que você escrever, depois do texto do estado. Use *asteriscos* para negrito. A IA não mexe aqui.')),
       h('div', { class: 'field' + (D.aiFields.has('resumoCurto') ? ' ai' : '') }, h('label', { for: 'f-resumo' }, 'Frase curta (vai no combo)'),
         h('input', { id: 'f-resumo', type: 'text', value: par.resumoCurto || '', oninput: e => { par.resumoCurto = e.target.value; D.aiFields.delete('resumoCurto'); } }))),
     h('div', { class: 'actions end' },

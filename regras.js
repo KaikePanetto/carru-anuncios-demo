@@ -190,10 +190,29 @@
       .map((parte, i) => i % 2 ? parte : parte.replace(/[\p{L}]+/gu, corrigirPalavra)).join('');
   }
   // Aplica nos campos de texto que a IA devolveu (strings e listas de strings)
+  // ---------- Frases com cara de IA ----------
+  // Vendedor de carro não escreve "nenhum problema foi informado na descrição". Frases que falam da descrição,
+  // do que foi ou não informado, ou que soam como relatório saem do texto (o resto fica como está).
+  const FRASES_IA = [
+    /\b(nenhum|nenhuma|sem)\b[^.!?\n]{0,40}\b(informad|mencionad|relatad|citad|apontad|declarad)/i,
+    /\bn[ãa]o\s+(foi|foram|h[áa]|houve)\b[^.!?\n]{0,30}\b(informad|mencionad|relatad|citad|apontad)/i,
+    /\b(problemas?|detalhes?|defeitos?|avarias?)\s+(foi\s+|foram\s+)?(informad|mencionad|relatad|apontad)/i,
+    /\b(segundo|conforme|de acordo com)\s+(a|o)\s+(descri[çc][ãa]o|vendedor|anunciante|informa[çc][õo]es?)/i,
+    /\b(na|da)\s+descri[çc][ãa]o\b/i,
+    /\bcomo\s+(informado|mencionado|descrito)\b/i,
+    /\b(n[ãa]o\s+h[áa]|sem)\s+(informa[çc][õo]es|dados)\b/i
+  ];
+  function limparFrasesIA(t) {
+    if (!t) return t;
+    return String(t).split('\n').map(linha => {
+      const frases = linha.match(/[^.!?]+[.!?]*\s*/g) || [linha];
+      return frases.filter(f => !FRASES_IA.some(re => re.test(f))).join('').trim();
+    }).filter((l, i, arr) => l || (i > 0 && arr[i - 1])).join('\n').trim();
+  }
   function corrigirCamposIA(r, campos) {
     if (!r || typeof r !== 'object') return r;
     for (const k of campos) {
-      if (typeof r[k] === 'string') r[k] = corrigirPortugues(r[k]);
+      if (typeof r[k] === 'string') r[k] = limparFrasesIA(corrigirPortugues(r[k]));
       else if (Array.isArray(r[k])) r[k] = r[k].map(x => typeof x === 'string' ? corrigirPortugues(x) : x);
     }
     return r;
@@ -752,7 +771,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);
