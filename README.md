@@ -34,7 +34,7 @@ Aqui tudo roda **só no navegador, com dados fictícios**: você pode cadastrar,
 - **Lista de disponíveis e combos**, com seleção e ordenação.
 - **Venda com valor real e custo**, venda desfeita e lixeira.
 - **Relatórios**: painel com faturamento, lucro, ticket médio, dias até vender e estoque parado; gráfico de 12 meses; relatórios salvos com **PDF** e **Excel**.
-- **Backup** e testes automáticos em [`testes.html`](https://kaikepanetto.github.io/carru-anuncios-demo/testes.html).
+- **Backup** dos dados em arquivo.
 
 **Só na versão da empresa:** login, banco de dados em tempo real (Supabase), cadastro por voz com IA (Google Gemini), textos de catálogo e Instagram escritos pela IA, FIPE automática e planilha ao vivo para Excel e Google Planilhas.
 

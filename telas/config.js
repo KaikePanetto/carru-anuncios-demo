@@ -120,6 +120,7 @@ function validarContas(contas) {
 
 // IA: qual modelo respondeu por último neste aparelho e o estado das chaves no servidor (GET /api/ia)
 function secaoIA() {
+  if (window.CARRU_DEMO_RESET) return null;   // demonstração pública: não tem servidor nem IA
   let ult = null; try { ult = JSON.parse(localStorage.getItem('carru-ultima-ia') || 'null'); } catch {}
   const estado = h('div', { class: 'small muted' }, 'Conferindo o servidor...');
   fetch('/api/ia').then(r => r.json()).then(j => {

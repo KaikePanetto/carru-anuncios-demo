@@ -4,16 +4,16 @@
 
 // ---------- Padrões (podem ser alterados em Configurações) ----------
 const DEFAULT_CFG = {
-  margemMin: 15,
-  margemAlta: 20,                              // acima disso a margem aparece mesmo com o carro em estado regular ou ruim
-  aviso: 'Este anúncio contempla um carro de REPASSE, vendido na condição que se encontra e sem garantia. Vendido para lojistas de carros ou investidores do mercado automotivo.',
-  listaAbertura: 'ATENÇÃO! ‼️',
-  listaChamada: 'CARROS PARA TODOS OS PERFIS, COM ÓTIMAS MARGENS!',
-  listaFecho: 'Caso haja interesse em algum dos veículos acima, gentileza pedir mais informações no privado. Muitos dos carros, temos vídeos também.',
-  comboFecho: 'Todos estão prontos. É comprar, levar para loja e vender. Zero trabalho.',
+  margemMin: 10,
+  margemAlta: 30,                              // acima disso a margem aparece mesmo com o carro em estado regular ou ruim
+  aviso: 'Texto de aviso de exemplo (na versão da empresa, cada loja escreve o seu).',
+  listaAbertura: 'LISTA DE EXEMPLO',
+  listaChamada: 'CARROS DE EXEMPLO',
+  listaFecho: 'Texto de fechamento de exemplo.',
+  comboFecho: 'Texto de fechamento do combo de exemplo.',
   vendedor: 'Vendedor',
   telefone: '27 90000-0000',
-  lojaRodape: 'Venha fazer um test drive. Nossa loja está localizada no Shopping Mestre Álvaro, entre Vitória e Serra. Analisamos seu usado na troca, financiamos com as menores taxas e dividimos a entrada no cartão de crédito.',
+  lojaRodape: 'Rodapé de exemplo da loja.',
   assinatura: 'CARRU - Soluções automotivas.',
   modelosLoja: MODELOS_LOJA_PADRAO,  // exemplos reais de texto da loja para a IA (js/modelos-texto.js; editável em Configurações)
   // Contas que recebem a comissão (editáveis em Configurações). O id não muda ao renomear, então os totais não se dividem.
@@ -162,8 +162,8 @@ function margem(c) {
   return { valor: f - p, pct: (f - p) / f * 100 };
 }
 const bomEstado = c => c.estadoGeral === 'otimo' || c.estadoGeral === 'bom';
-const margemAlta = () => { const v = Number(S.cfg.margemAlta); return Number.isFinite(v) && v > 0 ? v : 20; };
-// Automático: margem acima do mínimo com carro em bom estado, ou margem alta (20%+) em qualquer estado
+const margemAlta = () => { const v = Number(S.cfg.margemAlta); return Number.isFinite(v) && v > 0 ? v : 30; };
+// Automático: margem acima do mínimo com carro em bom estado, ou margem alta em qualquer estado
 function sugereMargem(c) {
   const m = margem(c);
   if (!m || m.valor <= 0) return false;
