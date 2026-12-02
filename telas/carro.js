@@ -166,10 +166,6 @@ function vCarro() {
           c.status === 'vendido' ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
           c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
           !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null),
-        // observação interna: só aqui na página do carro (nunca nos textos de anúncio)
-        String(c.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
-          h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna · não aparece nos anúncios'),
-          h('div', { style: 'white-space:pre-wrap' }, c.obsInterna.trim())) : null,
         h('div', { class: 'actions grid n' + (2 + ((c.status || 'disponivel') !== 'vendido' ? 1 : 0) + (S.admin ? 1 : 0)) },
           h('button', { class: 'btn', onclick: () => editarCarro(c._id) }, 'Editar'),
           (c.status || 'disponivel') !== 'vendido' ? h('button', { class: 'btn', onclick: () => setStatus('vendido') }, 'Vendido') : h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Disponível'),
@@ -180,6 +176,10 @@ function vCarro() {
             try { await atualizar(c._id, { deletadoEm: nowISO() }); registrarMov('remocao', c); toast('Movido para a lixeira'); go('estoque'); } catch (e) { toast(dbErro(e)); }
           } }, 'Apagar') : null),
         c.status === 'vendido' ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => corrigirVenda(c) }, 'Corrigir valores da venda')) : null,
+        // observação interna: junto da situação/reserva, só aqui na página do carro (nunca nos textos de anúncio)
+        String(c.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
+          h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna · não aparece nos anúncios'),
+          h('div', { style: 'white-space:pre-wrap' }, c.obsInterna.trim())) : null,
         blocoDonoCarro(c),
         reduzBox,
         histBox),
