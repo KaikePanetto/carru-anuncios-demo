@@ -63,7 +63,8 @@ function vCarro() {
       bubble(txt, 'Anúncio', () => registrarCopia(c)),
       h('div', { class: 'muted small' }, 'Dica: toque no texto para copiar tudo.'),
       h('div', { class: 'actions' }, b),
-      h('div', { class: 'muted small' }, motivoMargem(c)));
+      h('div', { class: 'muted small' }, motivoMargem(c)),
+      blocoComentarios(c));
   } else {
     const has = T.catalogoDesc;
     const b = h('button', { class: 'btn' + (has ? '' : ' primary') }, has ? 'Gerar outra versão' : 'Escrever com IA');
@@ -219,6 +220,29 @@ function vCarro() {
         panel)),
     copyMain && copyMain.txt ? h('div', { class: 'copybar' },
       h('button', { class: 'btn primary block', onclick: () => { copyText(copyMain.txt, copyMain.label); registrarCopia(c); } }, copyMain.btn)) : null);
+}
+// Comentários extras do anúncio do grupo (texto livre do vendedor, sem IA): editar direto na tela do carro
+function blocoComentarios(c) {
+  const T = c.textos || {}, id = 'coment' + c._id, atual = String(T.comentarios || '');
+  if (S.editando !== id) return h('div', { class: 'card stack', style: 'padding:12px' },
+    h('div', { class: 'spread' }, h('b', null, 'Comentários extras no anúncio'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => { S.editando = id; S.editRascunho = atual; render(); setTimeout(() => document.getElementById('c-comentarios')?.focus(), 0); } }, atual.trim() ? 'Editar' : '+ Adicionar')),
+    h('div', { class: 'small ' + (atual.trim() ? '' : 'muted'), style: 'white-space:pre-wrap' }, atual.trim() || 'Personalize o anúncio deste carro: aceita troca, laudo aprovado, chave reserva... Entra depois do texto do estado.'));
+  const ta = h('textarea', { id: 'c-comentarios', rows: 4, value: S.editRascunho ?? atual, placeholder: 'Ex.: Aceita troca em carro de menor valor. Laudo cautelar aprovado.', oninput: e => { S.editRascunho = e.target.value; } });
+  const sair = () => { S.editando = null; S.editRascunho = null; render(); };
+  return h('div', { class: 'card stack', style: 'padding:12px' },
+    h('label', { for: 'c-comentarios' }, h('b', null, 'Comentários extras no anúncio')),
+    ta,
+    h('div', { class: 'muted small' }, 'Vai do jeito que você escrever. Use *asteriscos* para negrito. A IA não mexe aqui.'),
+    h('div', { class: 'actions end' },
+      h('button', { class: 'btn', type: 'button', onclick: sair }, 'Cancelar'),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const v = ta.value.trim();
+        try {
+          await atualizar(c._id, { textos: Object.assign({}, T, { comentarios: v }), historico: comHistorico(c, v ? 'Comentários extras do anúncio alterados' : 'Comentários extras do anúncio retirados') });
+          toast('Comentários salvos'); sair();
+        } catch (e) { toast(dbErro(e)); }
+      } }, 'Salvar')));
 }
 // Comprador do carro vendido (mesmo cadastro de pessoas e empresas): mostra, adiciona ou troca
 function blocoCompradorCarro(c) {

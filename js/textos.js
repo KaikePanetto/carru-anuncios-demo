@@ -23,6 +23,9 @@ function textoGrupo(c) {
   const cidade = String(c.cidade || '').trim();
   if (cidade && !normTxt(desc.join(' ')).includes(normTxt(cidade))) desc.push(`Veículo em ${cidade}.`);
   L.push(...semRepetir(desc));
+  // Comentários extras do vendedor para este carro (opcional): entram do jeito que foram escritos, depois do texto do estado
+  const extra = String((c.textos && c.textos.comentarios) || '').trim();
+  if (extra) { L.push(''); L.push(...extra.split('\n').map(l => l.trimEnd())); }
   L.push('');
   if (c.fipe) L.push(`*FIPE*: ${fmtR(c.fipe)}`);
   if (c.preco) L.push(`*PREÇO:* ${fmtR(c.preco)}` + (reduziu ? ' *(REDUZIU)*' : ''));
