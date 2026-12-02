@@ -30,6 +30,7 @@ function vCarro() {
         if (!String(r.descricao || '').trim()) throw Object.assign(new Error('vazio'), { code: 'empty_completion' });
         await atualizar(c._id, { fichaConferida: false, historico: comHistorico(c, T.catalogoDesc ? 'Nova versão do catálogo e do Instagram gerada pela IA' : 'Catálogo e Instagram escritos pela IA'), textos: Object.assign({}, T, { catalogoNome: String(r.nome || ''), catalogoDesc: String(r.descricao || ''), instagram: String(r.instagram || '') }) });
       }
+      S.ajusteIA = '';   // o pedido valeu para esta versão; a próxima começa sem pedido
       toast('Texto novo pronto');
     } catch (e) {
       const msg = e && e.code && !['invalid_argument', 'quota_exceeded'].includes(e.code) ? iaErro(e) : dbErro(e);
