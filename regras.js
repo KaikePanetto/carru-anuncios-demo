@@ -202,17 +202,25 @@
     /\bcomo\s+(informado|mencionado|descrito)\b/i,
     /\b(n[ãa]o\s+h[áa]|sem)\s+(informa[çc][õo]es|dados)\b/i
   ];
-  function limparFrasesIA(t) {
+  // Chavões de propaganda que vendedor de carro não escreve no grupo de lojistas (só no texto do repasse;
+  // o catálogo da loja segue os modelos reais da loja, que podem ter esse tipo de frase)
+  const CHAVOES_REPASSE = [
+    /\bn[ãa]o\s+perca\b/i, /\bimperd[íi]vel\b/i, /\bgaranta\s+(j[áa]|o\s+seu|a\s+sua)\b/i,
+    /\b(excelente|[óo]tima)\s+(op[çc][ãa]o|escolha|oportunidade)\b/i, /\bideal\s+para\s+quem\s+(busca|procura|deseja)\b/i,
+    /\boferece\s+uma\s+experi[êe]ncia\b/i, /\bvale\s+(muito\s+)?a\s+pena\s+conferir\b/i
+  ];
+  function limparFrasesIA(t, opts = {}) {
     if (!t) return t;
+    const regras = opts.chavoes ? FRASES_IA.concat(CHAVOES_REPASSE) : FRASES_IA;
     return String(t).split('\n').map(linha => {
       const frases = linha.match(/[^.!?]+[.!?]*\s*/g) || [linha];
-      return frases.filter(f => !FRASES_IA.some(re => re.test(f))).join('').trim();
+      return frases.filter(f => !regras.some(re => re.test(f))).join('').trim();
     }).filter((l, i, arr) => l || (i > 0 && arr[i - 1])).join('\n').trim();
   }
   function corrigirCamposIA(r, campos) {
     if (!r || typeof r !== 'object') return r;
     for (const k of campos) {
-      if (typeof r[k] === 'string') r[k] = limparFrasesIA(corrigirPortugues(r[k]));
+      if (typeof r[k] === 'string') r[k] = limparFrasesIA(corrigirPortugues(r[k]), { chavoes: k === 'paragrafo' || k === 'resumoCurto' });
       else if (Array.isArray(r[k])) r[k] = r[k].map(x => typeof x === 'string' ? corrigirPortugues(x) : x);
     }
     return r;
