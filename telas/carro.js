@@ -314,8 +314,10 @@ function verMidia(itens, i, nomeBase) {
   const palco = h('div', { class: 'midia-palco' });
   const rot = h('span', { class: 'small muted' });
   const abrir = h('a', { class: 'btn', target: '_blank', rel: 'noopener' }, 'Abrir em nova aba');
+  const zoom = zoomavel(palco);
   const mostrar = () => {
     const it = itens[idx];
+    zoom.reset();
     palco.querySelector('video')?.pause();
     fill(palco, it.tipo === 'video' ? h('video', { src: it.url, controls: true, autoplay: true, playsinline: true }) : h('img', { src: it.url, alt: it.rotulo || '' }));
     rot.textContent = itens.length > 1 ? `${it.rotulo || ''} · ${idx + 1} de ${itens.length}` : (it.rotulo || '');
@@ -326,19 +328,68 @@ function verMidia(itens, i, nomeBase) {
   const close = () => { palco.querySelector('video')?.pause(); ov.remove(); document.removeEventListener('keydown', tecla); };
   // deslizar o dedo para o lado também passa (celular)
   let x0 = null;
-  palco.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
-  palco.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) nav(dx < 0 ? 1 : -1); });
+  palco.addEventListener('touchstart', e => { x0 = e.touches.length === 1 && !zoom.ativo() ? e.touches[0].clientX : null; }, { passive: true });
+  palco.addEventListener('touchmove', e => { if (e.touches.length > 1 || zoom.ativo()) x0 = null; }, { passive: true });
+  palco.addEventListener('touchend', e => { if (x0 == null || zoom.ativo()) { x0 = null; return; } const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) nav(dx < 0 ? 1 : -1); });
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov && Date.now() - ultimaTroca > 700) close(); } },
     h('div', { class: 'dialog viewer', style: 'max-width:900px' }, palco,
       h('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
         itens.length > 1 ? h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': 'Anterior', onclick: () => nav(-1) }, '←'), h('button', { class: 'btn', 'aria-label': 'Próximo', onclick: () => nav(1) }, '→'), rot) : rot,
-        h('div', { class: 'row' },
+        h('div', { class: 'row zoom-bts' },
+          h('button', { class: 'btn', 'aria-label': 'Diminuir zoom', onclick: () => zoom.passo(1 / 1.5) }, '−'),
+          h('button', { class: 'btn', 'aria-label': 'Aumentar zoom', onclick: () => zoom.passo(1.5) }, '+'),
           h('button', { class: 'btn', onclick: () => baixarMidia([itens[idx]], nomeBase) }, 'Baixar'),
           abrir,
           h('button', { class: 'btn primary', onclick: close }, 'Fechar')))));
   mostrar();
   document.body.append(ov);
   document.addEventListener('keydown', tecla);
+}
+// Zoom no visualizador: pinça com dois dedos, roda do mouse, duplo clique/toque (alterna 1x e 2,5x) e botões − / +.
+// Com zoom, arrastar move a imagem; sem zoom, deslizar o dedo passa para a próxima.
+function zoomavel(palco) {
+  let s = 1, x = 0, y = 0, ultimoToque = 0;
+  const pts = new Map();
+  let pinca = null, arrasto = null;
+  const el = () => palco.firstElementChild;
+  const limitar = () => {
+    const w = palco.clientWidth, hh = palco.clientHeight;
+    x = Math.min(0, Math.max(w - w * s, x)); y = Math.min(0, Math.max(hh - hh * s, y));
+    if (s <= 1.001) { s = 1; x = 0; y = 0; }
+  };
+  const aplicar = () => { const e = el(); if (!e) return; limitar(); e.style.transformOrigin = '0 0'; e.style.transform = s === 1 ? '' : `translate(${x}px, ${y}px) scale(${s})`; palco.classList.toggle('com-zoom', s > 1); };
+  // zoom mantendo parado o ponto (px, py) do palco
+  const zoomEm = (px, py, novo) => { novo = Math.min(6, Math.max(1, novo)); x = px - (px - x) * (novo / s); y = py - (py - y) * (novo / s); s = novo; aplicar(); };
+  const pos = e => { const r = palco.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  palco.addEventListener('wheel', e => { e.preventDefault(); const [px, py] = pos(e); zoomEm(px, py, s * Math.exp(-e.deltaY * 0.0022)); }, { passive: false });
+  palco.addEventListener('dblclick', e => { e.preventDefault(); const [px, py] = pos(e); zoomEm(px, py, s > 1 ? 1 : 2.5); });
+  palco.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.tagName === 'VIDEO' && e.offsetY > e.target.clientHeight - 50 && s === 1) return;   // barra de controles do vídeo
+    pts.set(e.pointerId, pos(e));
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinca = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s }; arrasto = null; ultimoToque = 0; }
+    else if (pts.size === 1) {
+      if (e.pointerType !== 'mouse') { const agora = Date.now(); if (agora - ultimoToque < 300) { const [px, py] = pos(e); zoomEm(px, py, s > 1 ? 1 : 2.5); ultimoToque = 0; return; } ultimoToque = agora; }
+      if (s > 1) { arrasto = { px: pos(e), x, y }; try { palco.setPointerCapture(e.pointerId); } catch {} }
+    }
+  });
+  palco.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, pos(e));
+    if (pinca && pts.size >= 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomEm((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, pinca.s * d / (pinca.d || 1));
+      e.preventDefault();
+    } else if (arrasto) {
+      const [px, py] = pos(e); x = arrasto.x + px - arrasto.px[0]; y = arrasto.y + py - arrasto.px[1]; aplicar(); e.preventDefault();
+    }
+  });
+  const solta = e => { pts.delete(e.pointerId); if (pts.size < 2) pinca = null; if (!pts.size) arrasto = null; };
+  palco.addEventListener('pointerup', solta); palco.addEventListener('pointercancel', solta);
+  return {
+    ativo: () => s > 1,
+    reset: () => { s = 1; x = 0; y = 0; aplicar(); },
+    passo: k => zoomEm(palco.clientWidth / 2, palco.clientHeight / 2, s * k)
+  };
 }
 // Usado no formulário (só os vídeos)
 function verVideo(lista, i) { verMidia(lista.map((id, n) => ({ tipo: 'video', url: videoUrl(id), nome: `video ${n + 1}.mp4`, rotulo: `Vídeo ${n + 1}` })), i, 'video'); }

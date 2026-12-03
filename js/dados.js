@@ -212,6 +212,91 @@ function carregarLib(src) {
 }
 const LIB_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
 const LIB_PDF = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'];
+// ---------- Vídeo para a IA: 1 imagem por segundo + transcrição da fala ----------
+// As IAs não recebem o arquivo de vídeo. O app tira 1 quadro por segundo e junta 4 numa "folha" (2x2, com o tempo
+// marcado no canto), que fica guardada como foto comum; e tira o som (WAV 16 kHz mono) para o Gemini transcrever.
+// Tudo fica no carro em midiaIA[idDoVideo] = { quadros: [ids das folhas], transcricao, em }.
+const blobBase64 = blob => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = erro; r.readAsDataURL(blob); });
+async function base64DaUrl(url) { try { const r = await fetch(url); return r.ok ? await blobBase64(await r.blob()) : null; } catch { return null; } }
+async function folhasDoVideo(fonte, aoProgresso) {
+  const remoto = typeof fonte === 'string';
+  const url = remoto ? fonte : URL.createObjectURL(fonte);
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; if (remoto) v.crossOrigin = 'anonymous';
+  v.src = url;
+  try {
+    await new Promise((ok, erro) => { v.onloadedmetadata = ok; v.onerror = () => erro(new Error('video')); setTimeout(() => erro(new Error('tempo')), 30000); });
+    // Alguns vídeos (WebM gravado no navegador) não dizem a duração no começo: pula para o fim para descobrir
+    if (!isFinite(v.duration)) await new Promise(ok => { const f = () => { if (isFinite(v.duration)) { v.removeEventListener('durationchange', f); ok(); } }; v.addEventListener('durationchange', f); v.currentTime = 1e7; setTimeout(ok, 8000); });
+    const dur = Math.min(isFinite(v.duration) ? Number(v.duration) : 0, MAX_SEG_VIDEO_IA);
+    if (!dur || !isFinite(dur) || !v.videoWidth) return [];
+    const k = 640 / Math.max(v.videoWidth, v.videoHeight), fw = Math.round(v.videoWidth * k), fh = Math.round(v.videoHeight * k);
+    const n = Math.max(1, Math.floor(dur)), folhas = [];
+    let cv = null, g = null, pos = 0;
+    const nova = () => { cv = document.createElement('canvas'); cv.width = fw * 2; cv.height = fh * 2; g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); pos = 0; };
+    const fechar = async () => { folhas.push(await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.62))); cv = null; };
+    for (let i = 0; i < n; i++) {
+      if (!cv) nova();
+      const t = Math.min(i + 0.5, dur - 0.05);
+      await new Promise(ok => { let feito = false; const f = () => { if (feito) return; feito = true; v.removeEventListener('seeked', f); ok(); }; v.addEventListener('seeked', f); v.currentTime = t; setTimeout(f, 5000); });
+      const x = (pos % 2) * fw, y = Math.floor(pos / 2) * fh;
+      g.drawImage(v, x, y, fw, fh);
+      const rot = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      g.font = 'bold 20px sans-serif'; g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(x + 6, y + 6, 64, 28); g.fillStyle = '#fff'; g.fillText(rot, x + 12, y + 27);
+      pos++;
+      if (aoProgresso) aoProgresso(i + 1, n);
+      if (pos === 4) await fechar();
+    }
+    if (cv && pos) await fechar();
+    return folhas;
+  } finally { v.removeAttribute('src'); v.load(); if (!remoto) URL.revokeObjectURL(url); }
+}
+// Som do vídeo em WAV 16 kHz mono (o que a transcrição precisa). Sem som, ou se o aparelho não conseguir ler, devolve null.
+function wavDe(amostras, taxa) {
+  const buf = new ArrayBuffer(44 + amostras.length * 2), dv = new DataView(buf);
+  const txt = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  txt(0, 'RIFF'); dv.setUint32(4, 36 + amostras.length * 2, true); txt(8, 'WAVE'); txt(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, taxa, true); dv.setUint32(28, taxa * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  txt(36, 'data'); dv.setUint32(40, amostras.length * 2, true);
+  for (let i = 0; i < amostras.length; i++) { const s = Math.max(-1, Math.min(1, amostras[i])); dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+async function audioDoVideo(fonte) {
+  try {
+    const blob = typeof fonte === 'string' ? await (await fetch(fonte)).blob() : fonte;
+    const bytes = await blob.arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx || !window.OfflineAudioContext) return null;
+    const ctx = new Ctx();
+    let audio;
+    try { audio = await new Promise((ok, erro) => { const p = ctx.decodeAudioData(bytes, ok, erro); if (p && p.then) p.then(ok, erro); }); }
+    finally { try { ctx.close(); } catch {} }
+    const taxa = 16000, seg = Math.min(audio.duration, MAX_SEG_VIDEO_IA);
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(seg * taxa)), taxa);
+    const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start(0);
+    const amostras = (await off.startRendering()).getChannelData(0);
+    let pico = 0; for (let i = 0; i < amostras.length; i += 50) pico = Math.max(pico, Math.abs(amostras[i]));
+    return pico < 0.02 ? null : wavDe(amostras, taxa);   // praticamente mudo: nada para transcrever
+  } catch { return null; }
+}
+async function transcreverAudio(wav) {
+  const dados = await blobBase64(wav);
+  const r = await S.sample('Transcreva em português do Brasil tudo o que é falado neste áudio (vídeo de um veículo à venda). Escreva só a transcrição, sem comentários nem marcação de tempo. Se não houver fala, responda exatamente: (sem fala)', { audio: { mime: 'audio/wav', dados } });
+  const txt = String((r && r.text) || '').trim();
+  return /^\(?sem fala\)?\.?$/i.test(txt) ? '' : txt.slice(0, 6000);
+}
+// Prepara um vídeo para a IA (folhas guardadas como fotos + transcrição). Na demonstração não faz nada.
+async function prepararVideoParaIA(fonte, aoProgresso) {
+  if (window.CARRU_DEMO_RESET || !S.assets) return null;
+  const avisa = m => { if (aoProgresso) aoProgresso(m); };
+  const folhas = await folhasDoVideo(fonte, (i, n) => avisa(`Preparando o vídeo para a IA: imagem ${i} de ${n}...`));
+  const quadros = [];
+  for (const [i, b] of folhas.entries()) { avisa(`Guardando as imagens do vídeo para a IA (${i + 1} de ${folhas.length})...`); quadros.push((await S.assets.upload(b, { type: 'image/jpeg' })).id); }
+  let transcricao = '';
+  if (S.sample) { avisa('Transcrevendo a fala do vídeo...'); const wav = await audioDoVideo(fonte); if (wav) { try { transcricao = await transcreverAudio(wav); } catch {} } }
+  return { quadros, transcricao, em: nowISO() };
+}
+const quadrosDaMidiaIA = (c, vid) => ((c.midiaIA || {})[vid] || {}).quadros || [];
+
 // ---------- Baixar fotos e vídeos do carro ----------
 function midiaDoCarro(c) {
   const n = i => String(i + 1).padStart(2, '0');

@@ -239,7 +239,12 @@ function vForm() {
         const mini = miniVideo(id, `Vídeo ${i + 1}`, () => verVideo(vs, i));
         mini.setAttribute('data-id', id);
         mini.append(h('div', { class: 'ops' },
-          h('button', { type: 'button', 'aria-label': 'Remover vídeo', onclick: () => { vs.splice(i, 1); D.videosRemovidos = (D.videosRemovidos || []).concat(id); renderVideos(); } }, '✕')));
+          h('button', { type: 'button', 'aria-label': 'Remover vídeo', onclick: () => {
+            vs.splice(i, 1); D.videosRemovidos = (D.videosRemovidos || []).concat(id);
+            D.removidas = (D.removidas || []).concat(quadrosDaMidiaIA(c, id));
+            if (c.midiaIA) { c.midiaIA = Object.assign({}, c.midiaIA); delete c.midiaIA[id]; }
+            renderVideos();
+          } }, '✕')));
         return mini;
       })), ids => { c.videos = ids; renderVideos(); }) :
         h('div', { class: 'muted small' }, `Até ${MAX_VIDEOS} vídeos de até ${MAX_VIDEO_MB} MB cada (cerca de 1 minuto em 1080p no iPhone). Toque no vídeo para assistir; arraste para mudar a ordem.`),
@@ -260,6 +265,11 @@ function vForm() {
         const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
         const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }));
         vs.push(r.id); D.novosVideos.push(r.id);
+        // imagens (1 por segundo) e transcrição para a IA usar nos textos; se falhar, a IA gera depois, na hora do texto
+        try {
+          const m = await prepararVideoParaIA(ok[i], msg => { D.videoMsg = { t: 'info', m: `Vídeo ${i + 1} de ${ok.length}: ${msg}` }; renderVideos(); });
+          if (m) { c.midiaIA = Object.assign({}, c.midiaIA, { [r.id]: m }); D.novasFotos.push(...m.quadros); }
+        } catch {}
       } catch (e) {
         const code = e && e.code;
         D.enviandoVideo = false;

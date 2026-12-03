@@ -207,7 +207,11 @@
   const CHAVOES_REPASSE = [
     /\bn[ãa]o\s+perca\b/i, /\bimperd[íi]vel\b/i, /\bgaranta\s+(j[áa]|o\s+seu|a\s+sua)\b/i,
     /\b(excelente|[óo]tima)\s+(op[çc][ãa]o|escolha|oportunidade)\b/i, /\bideal\s+para\s+quem\s+(busca|procura|deseja)\b/i,
-    /\boferece\s+uma\s+experi[êe]ncia\b/i, /\bvale\s+(muito\s+)?a\s+pena\s+conferir\b/i
+    /\boferece\s+uma\s+experi[êe]ncia\b/i, /\bvale\s+(muito\s+)?a\s+pena\s+conferir\b/i,
+    // opinião sobre venda/mercado que a IA inventa
+    /\bvende(r|m)?\s+(muito\s+)?(f[áa]cil|r[áa]pido)\b/i, /\bf[áa]cil\s+(de\s+)?(vender|revender|venda|revenda|sa[íi]da)\b/i,
+    /\bsai\s+(muito\s+)?r[áa]pido\b/i, /\b(boa|[óo]tima|alta)\s+(revenda|liquidez|sa[íi]da)\b/i, /\bmuito\s+procurad[oa]\b/i,
+    /\b[ée]\s+pegar\s+e\s+vender\b/i, /\bn[ãa]o\s+fica\s+parad[oa]\b/i, /\bcarro\s+de\s+giro\b/i
   ];
   function limparFrasesIA(t, opts = {}) {
     if (!t) return t;

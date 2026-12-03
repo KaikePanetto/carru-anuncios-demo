@@ -25,7 +25,8 @@ const CAMBIOS = ['Automático', 'Mecânico', 'CVT', 'Automatizado'];
 const CAMBIOS_MOTO = ['Mecânico', 'Automático (CVT)', 'Semiautomático'];
 const COMBUST = ['Flex', 'Gasolina', 'Diesel', 'Híbrido', 'Elétrico', 'Etanol'];
 const MAX_FOTOS = 20;
-const MAX_VIDEOS = 5, MAX_VIDEO_MB = 50;   // vídeos: pasta "videos" do Supabase (limite de 50 MB por arquivo no plano grátis)
+const MAX_VIDEOS = 5, MAX_VIDEO_MB = 50;
+const MAX_SEG_VIDEO_IA = 180, MAX_FOLHAS_IA = 70;   // vídeo para a IA: 1 imagem por segundo (até 3 min por vídeo), 4 imagens por folha   // vídeos: pasta "videos" do Supabase (limite de 50 MB por arquivo no plano grátis)
 const TRASH_DAYS = 30;
 
 // ---------- Estado ----------
