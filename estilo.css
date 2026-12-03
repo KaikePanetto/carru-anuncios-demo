@@ -160,8 +160,10 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .field.missing input, .field.missing select { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-bg) }
 /* Barra de busca e filtro: mesma altura sempre; empilhados e com largura total no celular */
 .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 260px); gap: 10px; align-items: stretch }
+.toolbar.com-tipo { grid-template-columns: minmax(0, 1fr) auto minmax(200px, 260px) }
+.toolbar .seg { align-self: stretch; align-items: stretch }
 .toolbar .field input, .toolbar .field select { box-shadow: var(--shadow) }
-@media (max-width: 600px) { .toolbar { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 600px) { .toolbar, .toolbar.com-tipo { grid-template-columns: minmax(0, 1fr) } }
 /* Linha de conta da comissão (Configurações): nome largo, tipo, % e remover; no celular empilha */
 .conta-linha { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
 @media (max-width: 600px) { .conta-linha { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) } .conta-linha > .field:first-child, .conta-linha > .btn { grid-column: 1 / -1 } }

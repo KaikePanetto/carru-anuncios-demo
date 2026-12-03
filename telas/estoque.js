@@ -44,6 +44,7 @@ function vEstoque() {
   const q = S.busca.trim().toLowerCase();
   let list = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque);
   const tipoF = S.filtroTipo || 'todos';
+  const temMotos = tipoF !== 'todos' || [...S.cars.values()].some(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && ehMoto(c));
   if (tipoF !== 'todos') list = list.filter(c => nomeTipo(c) === tipoF);
   if (S.filtroStatus === 'ativos') list = list.filter(c => (c.status || 'disponivel') !== 'vendido');
   else if (S.filtroStatus !== 'todos') list = list.filter(c => (c.status || 'disponivel') === S.filtroStatus);
@@ -60,22 +61,22 @@ function vEstoque() {
       h('div', null,
         h('h1', null, S.estoque === 'loja' ? 'Loja / Catálogo' : 'Repasse'),
         h('div', { class: 'muted small' }, (disp.length ? `${resumoQtd} ${disp.length === 1 ? 'disponível' : 'disponíveis'}` : 'Nenhum veículo disponível') + ' · ' + (S.estoque === 'loja' ? 'textos para catálogo do WhatsApp e Instagram' : 'textos para os grupos de lojistas'))),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn accent', onclick: () => { S.novoTipo = 'carro'; novoCarro(); } }, S.estoque === 'loja' ? '+ Novo carro da loja' : '+ Novo carro de repasse'),
-        h('button', { class: 'btn', onclick: () => { S.novoTipo = 'moto'; novoCarro(); } }, '+ Nova moto'))),
-    h('div', { class: 'toolbar' },
+      // um botão só: carro ou moto se escolhe no topo do cadastro
+      h('button', { class: 'btn accent', onclick: () => { S.novoTipo = 'carro'; novoCarro(); } }, '+ Cadastrar')),
+    h('div', { class: 'toolbar' + (temMotos ? ' com-tipo' : '') },
       h('div', { class: 'field' }, busca),
+      // Carros / Motos: só aparece quando há moto neste estoque (ou o filtro já está ligado)
+      temMotos ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Filtrar por tipo de veículo' },
+        ...[['todos', 'Todos'], ['carro', 'Carros'], ['moto', 'Motos']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(tipoF === v), onclick: () => { S.filtroTipo = v; render(); } }, l))) : null,
       h('div', { class: 'field' }, h('select', { id: 'filtro', 'aria-label': 'Filtrar por situação', onchange: e => { S.filtroStatus = e.target.value; render(); } },
-        ...[['ativos', 'Disponíveis e reservados'], ['disponivel', 'Só disponíveis'], ['reservado', 'Só reservados'], ['vendido', 'Vendidos'], ['todos', 'Todos']].map(([v, l]) => h('option', { value: v, selected: S.filtroStatus === v ? 'selected' : null }, l)))),
-      h('div', { class: 'field' }, h('select', { id: 'filtro-tipo', 'aria-label': 'Filtrar por tipo de veículo', onchange: e => { S.filtroTipo = e.target.value; render(); } },
-        ...[['todos', 'Carros e motos'], ['carro', 'Só carros'], ['moto', 'Só motos']].map(([v, l]) => h('option', { value: v, selected: tipoF === v ? 'selected' : null }, l))))),
+        ...[['ativos', 'Disponíveis e reservados'], ['disponivel', 'Só disponíveis'], ['reservado', 'Só reservados'], ['vendido', 'Vendidos'], ['todos', 'Todos']].map(([v, l]) => h('option', { value: v, selected: S.filtroStatus === v ? 'selected' : null }, l))))),
     list.length ? h('div', { class: 'cars' }, list.map(cardCarro)) :
       h('div', { class: 'empty' },
         h('h2', null, q || tipoF !== 'todos' ? `Nenhum${tipoF === 'moto' ? 'a moto encontrada' : tipoF === 'carro' ? ' carro encontrado' : ' veículo encontrado'}` : 'Nenhum veículo aqui ainda'),
         h('p', null, q ? 'Tente outra palavra na busca.' : S.estoque === 'loja'
           ? 'Cadastre um carro da loja: dite a descrição, a IA preenche os campos e escreve o texto do catálogo e do Instagram.'
           : 'Cadastre um carro de repasse: dite a descrição, a IA preenche os campos e monta o anúncio do grupo.'),
-        q ? null : h('button', { class: 'btn accent', onclick: () => novoCarro() }, '+ Cadastrar o primeiro carro')));
+        q ? null : h('button', { class: 'btn accent', onclick: () => { S.novoTipo = 'carro'; novoCarro(); } }, '+ Cadastrar o primeiro veículo')));
 }
 
 function micButton(target, onFail) {
