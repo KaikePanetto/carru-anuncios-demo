@@ -10,6 +10,7 @@ function thumbFor(c, cls) {
 }
 function chipsFor(c) {
   const out = [];
+  if (ehMoto(c)) out.push(h('span', { class: 'chip moto' }, 'Moto'));
   const st = c.status || 'disponivel';
   if (st === 'vendido') out.push(h('span', { class: 'chip bad' }, 'Vendido'));
   else if (st === 'reservado') out.push(h('span', { class: 'chip warn' }, 'Reservado'));
@@ -42,11 +43,15 @@ function cardCarro(c) {
 function vEstoque() {
   const q = S.busca.trim().toLowerCase();
   let list = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque);
+  const tipoF = S.filtroTipo || 'todos';
+  if (tipoF !== 'todos') list = list.filter(c => nomeTipo(c) === tipoF);
   if (S.filtroStatus === 'ativos') list = list.filter(c => (c.status || 'disponivel') !== 'vendido');
   else if (S.filtroStatus !== 'todos') list = list.filter(c => (c.status || 'disponivel') === S.filtroStatus);
   if (q) list = list.filter(c => [c.marca, c.modelo, c.versao, c.ano, c.cor, c.cidade].join(' ').toLowerCase().includes(q) || (c.placa && RG.normalizarPlaca(q).length >= 3 && c.placa.includes(RG.normalizarPlaca(q))) || (RG.nomeProprietario(donoDoCarro(c)) && RG.proprietarioCombina(donoDoCarro(c), q)) || (RG.nomeProprietario(compradorDoCarro(c)) && RG.proprietarioCombina(compradorDoCarro(c), q)));
   list.sort((a, b) => String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')));
-  const total = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && disponivel(c)).length;
+  const disp = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && disponivel(c));
+  const nMotos = disp.filter(ehMoto).length, nCarros = disp.length - nMotos;
+  const resumoQtd = [nCarros ? `${nCarros} ${nCarros === 1 ? 'carro' : 'carros'}` : '', nMotos ? `${nMotos} ${nMotos === 1 ? 'moto' : 'motos'}` : ''].filter(Boolean).join(' e ') || 'nenhum veículo';
 
   const busca = h('input', { type: 'search', id: 'busca', placeholder: 'Buscar modelo, marca, cor, placa, proprietário...', value: S.busca, 'aria-label': 'Buscar no estoque',
     oninput: e => { S.busca = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById('busca'); el.focus(); el.setSelectionRange(pos, pos); } });
@@ -54,15 +59,19 @@ function vEstoque() {
     h('div', { class: 'pagehead' },
       h('div', null,
         h('h1', null, S.estoque === 'loja' ? 'Loja / Catálogo' : 'Repasse'),
-        h('div', { class: 'muted small' }, `${total} ${total === 1 ? 'carro disponível' : 'carros disponíveis'} · ` + (S.estoque === 'loja' ? 'textos para catálogo do WhatsApp e Instagram' : 'textos para os grupos de lojistas'))),
-      h('button', { class: 'btn accent', onclick: () => novoCarro() }, S.estoque === 'loja' ? '+ Novo carro da loja' : '+ Novo carro de repasse')),
+        h('div', { class: 'muted small' }, (disp.length ? `${resumoQtd} ${disp.length === 1 ? 'disponível' : 'disponíveis'}` : 'Nenhum veículo disponível') + ' · ' + (S.estoque === 'loja' ? 'textos para catálogo do WhatsApp e Instagram' : 'textos para os grupos de lojistas'))),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn accent', onclick: () => { S.novoTipo = 'carro'; novoCarro(); } }, S.estoque === 'loja' ? '+ Novo carro da loja' : '+ Novo carro de repasse'),
+        h('button', { class: 'btn', onclick: () => { S.novoTipo = 'moto'; novoCarro(); } }, '+ Nova moto'))),
     h('div', { class: 'toolbar' },
       h('div', { class: 'field' }, busca),
       h('div', { class: 'field' }, h('select', { id: 'filtro', 'aria-label': 'Filtrar por situação', onchange: e => { S.filtroStatus = e.target.value; render(); } },
-        ...[['ativos', 'Disponíveis e reservados'], ['disponivel', 'Só disponíveis'], ['reservado', 'Só reservados'], ['vendido', 'Vendidos'], ['todos', 'Todos']].map(([v, l]) => h('option', { value: v, selected: S.filtroStatus === v ? 'selected' : null }, l))))),
+        ...[['ativos', 'Disponíveis e reservados'], ['disponivel', 'Só disponíveis'], ['reservado', 'Só reservados'], ['vendido', 'Vendidos'], ['todos', 'Todos']].map(([v, l]) => h('option', { value: v, selected: S.filtroStatus === v ? 'selected' : null }, l)))),
+      h('div', { class: 'field' }, h('select', { id: 'filtro-tipo', 'aria-label': 'Filtrar por tipo de veículo', onchange: e => { S.filtroTipo = e.target.value; render(); } },
+        ...[['todos', 'Carros e motos'], ['carro', 'Só carros'], ['moto', 'Só motos']].map(([v, l]) => h('option', { value: v, selected: tipoF === v ? 'selected' : null }, l))))),
     list.length ? h('div', { class: 'cars' }, list.map(cardCarro)) :
       h('div', { class: 'empty' },
-        h('h2', null, q ? 'Nenhum carro encontrado' : 'Nenhum carro aqui ainda'),
+        h('h2', null, q || tipoF !== 'todos' ? `Nenhum${tipoF === 'moto' ? 'a moto encontrada' : tipoF === 'carro' ? ' carro encontrado' : ' veículo encontrado'}` : 'Nenhum veículo aqui ainda'),
         h('p', null, q ? 'Tente outra palavra na busca.' : S.estoque === 'loja'
           ? 'Cadastre um carro da loja: dite a descrição, a IA preenche os campos e escreve o texto do catálogo e do Instagram.'
           : 'Cadastre um carro de repasse: dite a descrição, a IA preenche os campos e monta o anúncio do grupo.'),

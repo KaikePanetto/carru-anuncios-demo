@@ -33,7 +33,10 @@ function melhor(lista, alvo) {
   }
   return best;
 }
+// Tabela FIPE certa para o tipo do veículo
+const fipeTipo = c => ehMoto(c) ? 'motorcycles' : 'cars';
 function buscarFipe(c, aoEscolher) {
+  const T = fipeTipo(c);
   const st = { marcas: [], modelos: [], anos: [], marca: '', modelo: '', ano: '', filtro: '', valor: null, msg: 'Carregando marcas...' };
   const box = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Buscar FIPE', style: 'max-width:520px' });
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } }, box);
@@ -44,10 +47,10 @@ function buscarFipe(c, aoEscolher) {
   function desenhar() {
     const modelosFiltrados = st.filtro ? st.modelos.filter(m => norm(nome(m)).includes(norm(st.filtro))) : st.modelos;
     fill(box,
-      h('h2', null, 'Buscar FIPE'),
+      h('h2', null, ehMoto(c) ? 'Buscar FIPE (motos)' : 'Buscar FIPE'),
       sel('fipe-marca', 'Marca', st.marcas, st.marca, v => { st.marca = v; st.modelo = ''; st.ano = ''; st.anos = []; st.valor = null; carregarModelos(); }, 'Escolha a marca'),
       st.modelos.length ? h('div', { class: 'field' }, h('label', { for: 'fipe-filtro' }, 'Filtrar modelos'),
-        h('input', { id: 'fipe-filtro', type: 'search', value: st.filtro, placeholder: 'Ex.: corolla xei', oninput: e => { st.filtro = e.target.value; const pos = e.target.selectionStart; desenhar(); const el = document.getElementById('fipe-filtro'); el.focus(); el.setSelectionRange(pos, pos); } })) : null,
+        h('input', { id: 'fipe-filtro', type: 'search', value: st.filtro, placeholder: ehMoto(c) ? 'Ex.: cg 160 titan' : 'Ex.: corolla xei', oninput: e => { st.filtro = e.target.value; const pos = e.target.selectionStart; desenhar(); const el = document.getElementById('fipe-filtro'); el.focus(); el.setSelectionRange(pos, pos); } })) : null,
       sel('fipe-modelo', `Modelo${st.modelos.length ? ` (${modelosFiltrados.length})` : ''}`, modelosFiltrados, st.modelo, v => { st.modelo = v; st.ano = ''; st.valor = null; carregarAnos(); }, 'Escolha o modelo'),
       sel('fipe-ano', 'Ano', st.anos, st.ano, v => { st.ano = v; carregarValor(); }, 'Escolha o ano'),
       st.valor ? h('div', { class: 'notice good' }, h('b', null, st.valor.price || st.valor.Valor || ''), ' · ', (st.valor.model || st.valor.Modelo || ''), ' · referência ', (st.valor.referenceMonth || st.valor.MesReferencia || '')) : null,
@@ -59,13 +62,13 @@ function buscarFipe(c, aoEscolher) {
   const falha = e => { st.msg = e && e.message === 'limite' ? 'A consulta FIPE gratuita atingiu o limite de hoje. Use o site oficial.' : 'Não consegui consultar a FIPE agora. Tente de novo ou use o site oficial.'; desenhar(); };
   async function carregarModelos() {
     st.msg = 'Carregando modelos...'; st.modelos = []; desenhar();
-    try { const j = await fipeGet(`cars/brands/${st.marca}/models`); st.modelos = Array.isArray(j) ? j : (j.modelos || []); st.msg = null;
+    try { const j = await fipeGet(`${T}/brands/${st.marca}/models`); st.modelos = Array.isArray(j) ? j : (j.modelos || []); st.msg = null;
       const m = melhor(st.modelos, [c.modelo, c.versao].filter(Boolean).join(' ')); if (m) { st.modelo = cod(m); desenhar(); return carregarAnos(); }
       desenhar(); } catch (e) { falha(e); }
   }
   async function carregarAnos() {
     st.msg = 'Carregando anos...'; st.anos = []; desenhar();
-    try { st.anos = await fipeGet(`cars/brands/${st.marca}/models/${st.modelo}/years`); st.msg = null;
+    try { st.anos = await fipeGet(`${T}/brands/${st.marca}/models/${st.modelo}/years`); st.msg = null;
       const ano4 = String(c.ano || '').match(/\d{4}/g); const alvo = ano4 ? ano4[ano4.length - 1] : '';
       const sufAno = String(c.ano || '').match(/\/(\d{2})$/); const alvo2 = sufAno ? '20' + sufAno[1] : alvo;
       const a = st.anos.find(x => nome(x).startsWith(alvo2)) || st.anos.find(x => nome(x).startsWith(alvo));
@@ -74,12 +77,12 @@ function buscarFipe(c, aoEscolher) {
   }
   async function carregarValor() {
     st.msg = 'Consultando valor...'; st.valor = null; desenhar();
-    try { st.valor = await fipeGet(`cars/brands/${st.marca}/models/${st.modelo}/years/${st.ano}`); st.msg = null; desenhar(); } catch (e) { falha(e); }
+    try { st.valor = await fipeGet(`${T}/brands/${st.marca}/models/${st.modelo}/years/${st.ano}`); st.msg = null; desenhar(); } catch (e) { falha(e); }
   }
   (async () => {
     desenhar();
     try {
-      st.marcas = await fipeGet('cars/brands'); st.msg = null;
+      st.marcas = await fipeGet(`${T}/brands`); st.msg = null;
       const alvo = norm(c.marca); const ali = ALIAS_MARCA[alvo] || alvo;
       const m = ali ? (st.marcas.find(x => norm(nome(x)).split(' ').includes(ali)) || melhor(st.marcas, ali)) : null;
       if (m) { st.marca = cod(m); desenhar(); return carregarModelos(); }
@@ -118,13 +121,21 @@ function escolherAnoFipe(anos, ano, combustivel) {
   const comb = norm(combustivel);
   return doAno.find(a => comb && norm(nome(a)).includes(comb.split(' ')[0])) || doAno[0];
 }
-async function valorOficialPeloCodigo(o) {
+async function valorOficialPeloCodigo(o, tipo = 'cars') {
   if (!o.codigoFipe) return o;
+  const outro = tipo === 'cars' ? 'motorcycles' : 'cars';
+  for (const T of [tipo, outro]) {
+    const r = await valorOficialNaTabela(o, T);
+    if (r.conferido) return r;
+  }
+  return Object.assign({}, o, { conferido: false });
+}
+async function valorOficialNaTabela(o, T) {
   try {
-    const anos = await fipeGet(`cars/${o.codigoFipe}/years`);
+    const anos = await fipeGet(`${T}/${o.codigoFipe}/years`);
     const a = escolherAnoFipe(anos, o.ano, o.combustivel);
     if (!a) return Object.assign({}, o, { conferido: false });
-    const v = await fipeGet(`cars/${o.codigoFipe}/years/${cod(a)}`);
+    const v = await fipeGet(`${T}/${o.codigoFipe}/years/${cod(a)}`);
     const valor = parseNum(v.price || v.Valor);
     if (!valor) return Object.assign({}, o, { conferido: false });
     return Object.assign({}, o, { valorPlaca: o.valor, valor, referencia: v.referenceMonth || v.MesReferencia || o.referencia, anoFipe: nome(a), marca: v.brand || '', conferido: true });
@@ -141,7 +152,7 @@ function buscarPelaPlaca(c, aoAplicar) {
     try {
       const r = await consultarPlaca(RG.normalizarPlaca(st.placa));
       st.msg = { t: 'info', m: 'Conferindo o valor na tabela FIPE oficial do mês...' }; desenhar();
-      r.opcoes = await Promise.all((r.opcoes || []).map(valorOficialPeloCodigo));
+      r.opcoes = await Promise.all((r.opcoes || []).map(o => valorOficialPeloCodigo(o, fipeTipo(c))));
       if (!r.marca) r.marca = (r.opcoes.find(o => o.marca) || {}).marca || '';
       st.res = r; st.escolha = 0; st.msg = null;
     }

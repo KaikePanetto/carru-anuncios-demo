@@ -119,7 +119,7 @@ function ordenarArrastando(caixa, aoMudar) {
 
 // ---------- Tela: Novo / Editar ----------
 function blankCar() {
-  return { estoque: S.estoque, status: 'disponivel', marca: '', modelo: '', versao: '', ano: '', km: '', combustivel: '', cambio: '', cor: '', cidade: '',
+  return { tipo: S.novoTipo === 'moto' ? 'moto' : 'carro', estoque: S.estoque, status: 'disponivel', marca: '', modelo: '', versao: '', ano: '', km: '', combustivel: '', cambio: '', cor: '', cidade: '',
     estadoGeral: '', pontosFortes: [], problemas: [], descricao: '', fipe: '', preco: '', vendeLojaPor: '', margemModo: 'auto', tags: [],
     promoDe: '', promoObs: '', obsInterna: '', fichaConferida: false, fotos: [], videos: [], textos: {}, compradorId: null, comprador: null, historicoPreco: [], reduzirRestante: 0, soCombo: false, proprietario: null, proprietarioId: null };
 }
@@ -132,7 +132,7 @@ function novoCarro(opts = {}) {
 function editarCarro(id) {
   const c = S.cars.get(id); if (!c) return;
   const data = JSON.parse(JSON.stringify(c)); delete data._id;
-  S.draft = { id, data: Object.assign(blankCar(), data), aiFields: new Set(), novasFotos: [], busy: false, msg: null, precoOriginal: c.preco, original: JSON.parse(JSON.stringify(data)) };
+  S.draft = { id, data: Object.assign(blankCar(), { tipo: "carro" }, data), aiFields: new Set(), novasFotos: [], busy: false, msg: null, precoOriginal: c.preco, original: JSON.parse(JSON.stringify(data)) };
   go('editar');
 }
 let dictUnsub = [];
@@ -140,6 +140,7 @@ function vForm() {
   const D = S.draft; if (!D) { go('estoque'); return h('div'); }
   const c = D.data;
   const isLoja = c.estoque === 'loja';
+  const moto = ehMoto(c);
   const set = (k, v) => { c[k] = v; D.aiFields.delete(k); };
   const fld = (k, label, opts = {}) => {
     const cls = 'field' + (D.aiFields.has(k) ? ' ai' : '') + (opts.req && D.tentouSalvar && !String(c[k] ?? '').trim() ? ' missing' : '');
@@ -155,7 +156,8 @@ function vForm() {
   };
 
   // descrição + IA + ditado
-  const desc = h('textarea', { id: 'f-descricao', rows: 5, value: c.descricao, placeholder: isLoja ? 'Ex.: Nivus Comfortline 200 TSI 2021, 44.500 km, único dono, revisões na concessionária, 4 pneus novos, 91.990' : 'Ex.: Corolla XEI 2019, 80 mil km, automático, prata, em Vila Velha. Estrutura boa, banco de couro gasto, pneus bons. FIPE 105 mil, quero 95 mil.',
+  const desc = h('textarea', { id: 'f-descricao', rows: 5, value: c.descricao, placeholder: moto ? (isLoja ? 'Ex.: Honda CB 500X 2022, 12 mil km, único dono, revisões na concessionária, pneus novos, 39.900' : 'Ex.: CG 160 Titan 2021, 25 mil km, vermelha, em Serra. Motor perfeito, tanque com um amassadinho, pneus bons. FIPE 15 mil, quero 13 mil.')
+      : isLoja ? 'Ex.: Nivus Comfortline 200 TSI 2021, 44.500 km, único dono, revisões na concessionária, 4 pneus novos, 91.990' : 'Ex.: Corolla XEI 2019, 80 mil km, automático, prata, em Vila Velha. Estrutura boa, banco de couro gasto, pneus bons. FIPE 105 mil, quero 95 mil.',
     oninput: e => { c.descricao = e.target.value; },
     onpaste: e => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); adicionarPrints(D, fs); } } });
   const aiBtn = h('button', { class: 'btn primary', disabled: D.busy || !S.sample ? true : null, onclick: async () => {
@@ -163,7 +165,7 @@ function vForm() {
     if (!c.descricao.trim() && !prints.length) { D.msg = { t: 'warn', m: 'Escreva, dite ou mande um print do carro primeiro.' }; render(); return; }
     D.busy = true; D.msg = { t: 'info', m: prints.length ? 'Preenchendo... a IA está lendo ' + (prints.length === 1 ? 'o print' : 'os prints') + (c.descricao.trim() ? ' e a descrição.' : '.') : 'Preenchendo... a IA está lendo a descrição.' }; render();
     try {
-      const r = await iaPreencher(c.descricao, c.estoque, prints.map(p => ({ mime: p.mime, dados: p.dados })));
+      const r = await iaPreencher(c.descricao, c.estoque, prints.map(p => ({ mime: p.mime, dados: p.dados })), nomeTipo(c));
       // O que a IA leu nos prints vira a descrição do carro (é dela que saem os textos dos anúncios depois)
       const lida = r && String(r.descricaoLida || '').trim();
       if (lida && !c.descricao.includes(lida)) { c.descricao = c.descricao.trim() ? c.descricao.trim() + '\n\n' + lida : lida; D.aiFields.add('descricao'); }
@@ -366,18 +368,22 @@ function vForm() {
 
   const par = c.textos || (c.textos = {});
   return h('div', { class: 'stack' },
-    h('h1', null, D.id ? 'Editar carro' : (isLoja ? 'Novo carro da loja' : 'Novo carro de repasse')),
+    h('h1', null, D.id ? (moto ? 'Editar moto' : 'Editar carro') : `${moto ? 'Nova moto' : 'Novo carro'} ${isLoja ? 'da loja' : 'de repasse'}`),
     h('section', { class: 'stack' },
-      h('h3', null, 'Este carro é para:'),
-      h('div', { class: 'pick-type', role: 'group', 'aria-label': 'Estoque do carro' },
+      h('h3', null, 'Tipo de veículo:'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Carro ou moto' },
+        h('button', { type: 'button', 'aria-pressed': String(!moto), onclick: () => { c.tipo = 'carro'; S.novoTipo = 'carro'; go(S.view); } }, 'Carro'),
+        h('button', { type: 'button', 'aria-pressed': String(moto), onclick: () => { c.tipo = 'moto'; S.novoTipo = 'moto'; go(S.view); } }, 'Moto')),
+      h('h3', null, moto ? 'Esta moto é para:' : 'Este carro é para:'),
+      h('div', { class: 'pick-type', role: 'group', 'aria-label': 'Estoque do veículo' },
         h('button', { type: 'button', 'aria-pressed': String(!isLoja), onclick: () => { c.estoque = 'repasse'; go(S.view); } },
           h('b', null, 'Repasse'), h('span', { class: 'small muted' }, 'Venda para lojistas. Gera o anúncio do grupo, entra na lista e no combo.')),
         h('button', { type: 'button', 'aria-pressed': String(isLoja), onclick: () => { c.estoque = 'loja'; go(S.view); } },
           h('b', null, 'Loja / Catálogo'), h('span', { class: 'small muted' }, 'Venda ao cliente final. A IA escreve o texto do catálogo do WhatsApp e do Instagram.')))),
     h('section', { class: 'card stack' },
-      h('h3', null, '1. Descreva o carro'),
+      h('h3', null, moto ? '1. Descreva a moto' : '1. Descreva o carro'),
       h('div', { class: 'muted small' }, 'Fale ou escreva do seu jeito: modelo, ano, km, o que tem de bom e de problema, FIPE e preço. Também dá para mandar prints (anúncio, conversa, ficha) para a IA ler.'),
-      h('div', { class: 'field' + (D.aiFields.has('descricao') ? ' ai' : '') }, h('label', { for: 'f-descricao', class: 'sr' }, 'Descrição do carro'), desc),
+      h('div', { class: 'field' + (D.aiFields.has('descricao') ? ' ai' : '') }, h('label', { for: 'f-descricao', class: 'sr' }, moto ? 'Descrição da moto' : 'Descrição do carro'), desc),
       caixaPrints(D),
       h('div', { class: 'actions' }, mic, botaoPrint(D), aiBtn),
       !S.sample ? h('div', { class: 'notice info' }, 'IA indisponível nesta visualização: preencha os campos abaixo à mão.') : null,
@@ -387,9 +393,9 @@ function vForm() {
     h('section', { class: 'card stack' },
       h('h3', null, '2. Confira os dados'),
       h('div', { class: 'grid2' },
-        fld('marca', 'Marca', { req: true, ph: 'Toyota' }), fld('modelo', 'Modelo', { req: true, ph: 'Corolla' }), fld('versao', 'Versão', { ph: 'XEI 2.0 aut.' }),
+        fld('marca', 'Marca', { req: true, ph: moto ? 'Honda' : 'Toyota' }), fld('modelo', 'Modelo', { req: true, ph: moto ? 'CG 160' : 'Corolla' }), fld('versao', moto ? 'Versão / cilindrada' : 'Versão', { ph: moto ? 'Titan 160 cc' : 'XEI 2.0 aut.' }),
         fld('ano', 'Ano', { req: true, ph: '2019 ou 2010/11' }), fld('km', 'KM', { req: true, num: true, ph: '80.000' }), fld('cor', 'Cor'),
-        fld('cambio', 'Câmbio', { select: CAMBIOS }), fld('combustivel', 'Combustível', { select: COMBUST }), fld('cidade', 'Cidade', { ph: 'Vila Velha' }),
+        fld('cambio', 'Câmbio', { select: moto ? CAMBIOS_MOTO : CAMBIOS }), fld('combustivel', 'Combustível', { select: COMBUST }), fld('cidade', 'Cidade', { ph: 'Vila Velha' }),
         fld('fipe', 'FIPE (R$)', { num: true, req: !isLoja, ph: '105.000' }), fld('preco', isLoja ? 'Preço (R$)' : 'Preço pedido (R$)', { req: true, num: true, ph: '95.000' }),
         isLoja ? null : fld('estadoGeral', 'Estado geral', { req: true, select: Object.entries(ESTADOS) }),
         isLoja ? null : fld('vendeLojaPor', 'Vende na loja por (R$)', { num: true }),

@@ -268,7 +268,7 @@
       carro: [c.marca, c.modelo].filter(Boolean).join(' ').trim() || 'Carro sem nome',
       marca: c.marca || '', modelo: c.modelo || '', versao: c.versao || '', ano: String(c.ano || ''), km: num(c.km),
       cor: c.cor || '', cambio: c.cambio || '', combustivel: c.combustivel || '', cidade: c.cidade || '',
-      estoque: c.estoque === 'loja' ? 'loja' : 'repasse', estadoGeral: c.estadoGeral || '',
+      estoque: c.estoque === 'loja' ? 'loja' : 'repasse', estadoGeral: c.estadoGeral || '', tipoVeiculo: c.tipo === 'moto' ? 'moto' : 'carro',
       proprietarioId: c.proprietarioId || '', proprietario: nomeProprietario(c.proprietario), proprietarioTipo: nomeProprietario(c.proprietario) ? tipoProprietario(c.proprietario) : '',
       fipe, preco, custo, vendeLojaPor: num(c.vendeLojaPor), entradaEm: inicioDoCarro(c)
     };
@@ -528,7 +528,7 @@
     const ate = p.fim < agora.toISOString() ? p.fim : agora.toISOString();
     const r = resumo(movs, p), ra = resumo(movs, pAnt), est = estoqueAtual(cars, agora.toISOString());
     const semLista = x => { const o = Object.assign({}, x); delete o.lista; return o; };
-    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, proprietario: m.proprietario || '', proprietarioTipo: m.proprietarioTipo || '', comprador: m.comprador || '', compradorTipo: m.compradorTipo || '', fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, comissao: m.comissao, destinos: m.destinos || [], custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
+    const compacto = m => ({ em: m.em, carro: m.carro, versao: m.versao, ano: m.ano, km: m.km, estoque: m.estoque, cidade: m.cidade, tipoVeiculo: m.tipoVeiculo || 'carro', proprietario: m.proprietario || '', proprietarioTipo: m.proprietarioTipo || '', comprador: m.comprador || '', compradorTipo: m.compradorTipo || '', fipe: m.fipe, preco: m.preco, valorVenda: m.valorVenda, comissao: m.comissao, destinos: m.destinos || [], custo: m.custo, lucro: m.lucro, descontoPedido: m.descontoPedido, diasEmEstoque: m.diasEmEstoque, combo: m.combo || '' });
     const fmtR = opts.fmtR || (v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     return {
       tipo: opts.tipo, chave, rotulo, ini: p.ini, fim: p.fim, ate, geradoEm: agora.toISOString(), automatico: !!opts.automatico,
@@ -568,7 +568,7 @@
 
     // 1b) Vendas do período do relatório
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas do período', rel.rotulo, [
-      { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
+      { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Tipo', v: m => m.tipoVeiculo === 'moto' ? 'Moto' : 'Carro', alinhar: 'center' }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'Estoque', v: m => ESTOQUES[m.estoque] },
       { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' }, { nome: 'Comprador', v: m => m.comprador || '', largura: 24 }, { nome: 'PF/PJ comprador', v: m => m.compradorTipo || '', alinhar: 'center' },
       { nome: 'Preço pedido', v: m => m.preco, fmt: 'moeda', largura: 15 }, { nome: 'Vendido por', v: m => m.valorVenda, fmt: 'moeda', largura: 15 },
@@ -632,7 +632,7 @@
     // 3) Vendas (todas)
     const vendas = vendasEfetivas(movs).slice().reverse();
     XLSX.utils.book_append_sheet(wb, aba(XLSX, 'Vendas', `${vendas.length} vendas · faturamento total ${fmtR(rTudo.faturamento)} · ${geradoEm}`, [
-      { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Versão', v: m => m.versao, largura: 20 },
+      { nome: 'Data', v: m => dataExcel(m.em), fmt: 'data', largura: 17 }, { nome: 'Carro', v: m => m.carro, largura: 22, destaque: true }, { nome: 'Tipo', v: m => m.tipoVeiculo === 'moto' ? 'Moto' : 'Carro', alinhar: 'center' }, { nome: 'Versão', v: m => m.versao, largura: 20 },
       { nome: 'Ano', v: m => m.ano, largura: 9, alinhar: 'center' }, { nome: 'KM', v: m => m.km, fmt: 'int' }, { nome: 'Cor', v: m => m.cor }, { nome: 'Câmbio', v: m => m.cambio },
       { nome: 'Estoque', v: m => ESTOQUES[m.estoque] }, { nome: 'Cidade', v: m => m.cidade, largura: 14 },
       { nome: 'Proprietário', v: m => m.proprietario || '', largura: 24 }, { nome: 'PF/PJ', v: m => m.proprietarioTipo || '', alinhar: 'center' }, { nome: 'Comprador', v: m => m.comprador || '', largura: 24 }, { nome: 'PF/PJ comprador', v: m => m.compradorTipo || '', alinhar: 'center' },

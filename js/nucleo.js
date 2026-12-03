@@ -22,6 +22,7 @@ const DEFAULT_CFG = {
 };
 const ESTADOS = { otimo: 'Ótimo', bom: 'Bom', regular: 'Regular', ruim: 'Ruim' };
 const CAMBIOS = ['Automático', 'Mecânico', 'CVT', 'Automatizado'];
+const CAMBIOS_MOTO = ['Mecânico', 'Automático (CVT)', 'Semiautomático'];
 const COMBUST = ['Flex', 'Gasolina', 'Diesel', 'Híbrido', 'Elétrico', 'Etanol'];
 const MAX_FOTOS = 20;
 const MAX_VIDEOS = 5, MAX_VIDEO_MB = 50;   // vídeos: pasta "videos" do Supabase (limite de 50 MB por arquivo no plano grátis)
@@ -33,7 +34,7 @@ const S = {
   admin: true, canWrite: true,
   cars: new Map(), loaded: false, stale: false,
   cfg: { ...DEFAULT_CFG },
-  view: 'estoque', estoque: 'repasse', busca: '', filtroStatus: 'ativos',
+  view: 'estoque', estoque: 'repasse', busca: '', filtroStatus: 'ativos', filtroTipo: 'todos', novoTipo: 'carro',
   carId: null, tab: null,
   draft: null,
   lista: { ids: [], picked: new Set() },
@@ -91,7 +92,10 @@ const fmtR = n => (n == null || n === '') ? '' : 'R$ ' + Number(n).toLocaleStrin
 const hoje = () => new Date().toLocaleDateString('pt-BR');
 const nowISO = () => new Date().toISOString();
 const up = s => String(s || '').toLocaleUpperCase('pt-BR');
-const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || 'Carro sem nome';
+// Tipo do veículo: 'carro' (padrão, inclusive nos cadastros antigos) ou 'moto'. Tudo o mais (repasse, loja, lista, combo, relatórios) é igual.
+const ehMoto = c => !!c && c.tipo === 'moto';
+const nomeTipo = c => ehMoto(c) ? 'moto' : 'carro';
+const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || (ehMoto(c) ? 'Moto sem nome' : 'Carro sem nome');
 const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
 const blobUrl = id => (window.CARRU_FOTO_URL ? window.CARRU_FOTO_URL(id) : '/_blob/' + id);
 function toast(msg) {
