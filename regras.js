@@ -203,7 +203,7 @@
     /\b(n[ãa]o\s+h[áa]|sem)\s+(informa[çc][õo]es|dados)\b/i
   ];
   // Chavões de propaganda que vendedor de carro não escreve no grupo de lojistas (só no texto do repasse;
-  // o catálogo da loja segue os modelos reais da loja, que podem ter esse tipo de frase)
+  // o catálogo da loja segue os modelos de texto configurados, que podem ter esse tipo de frase)
   const CHAVOES_REPASSE = [
     /\bn[ãa]o\s+perca\b/i, /\bimperd[íi]vel\b/i, /\bgaranta\s+(j[áa]|o\s+seu|a\s+sua)\b/i,
     /\b(excelente|[óo]tima)\s+(op[çc][ãa]o|escolha|oportunidade)\b/i, /\bideal\s+para\s+quem\s+(busca|procura|deseja)\b/i,
