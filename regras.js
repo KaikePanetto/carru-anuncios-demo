@@ -47,7 +47,7 @@
   const noPeriodo = (iso, p) => !!iso && iso >= p.ini && iso < p.fim;
 
   // ---------- Movimentações ----------
-  const TIPOS = { entrada: 'Entrada no estoque', venda: 'Venda', venda_desfeita: 'Venda desfeita', remocao: 'Removido (lixeira)', restauracao: 'Restaurado da lixeira' };
+  const TIPOS = { entrada: 'Entrada no estoque', venda: 'Venda', venda_desfeita: 'Venda desfeita', venda_fora: 'Vendido por fora (sem ganho)', venda_fora_desfeita: 'Venda por fora desfeita', remocao: 'Removido (lixeira)', restauracao: 'Restaurado da lixeira' };
   const ESTOQUES = { repasse: 'Repasse', loja: 'Loja' };
   const TIPOS_CONTA = { PF: 'Pessoa Física', PJ: 'Pessoa Jurídica' };
 
@@ -289,7 +289,7 @@
       const ds = normalizarDestinos(extra.destinos);
       if (ds.length) m.destinos = ds;
     }
-    if (tipo === 'venda' || tipo === 'remocao') m.diasEmEstoque = dias(m.entradaEm, em);
+    if (tipo === 'venda' || tipo === 'venda_fora' || tipo === 'remocao') m.diasEmEstoque = dias(m.entradaEm, em);
     if (tipo === 'remocao') m.jaVendido = (c.status || 'disponivel') === 'vendido';
     for (const k of ['combo', 'usuario', 'obs', 'origem']) if (extra[k]) m[k] = extra[k];
     return m;
@@ -319,19 +319,21 @@
       if (!c || !c._id || jaRegistrados.has(c._id)) continue;
       const ini = inicioDoCarro(c) || new Date().toISOString();
       out.push({ id: 'mig-entrada-' + c._id, data: movimento('entrada', c, { origem: 'importado' }, ini) });
-      if ((c.status || 'disponivel') === 'vendido') out.push({ id: 'mig-venda-' + c._id, data: movimento('venda', c, { origem: 'importado', valorVenda: c.valorVenda }, c.vendidoEm || c.atualizadoEm || ini) });
+      if ((c.status || 'disponivel') === 'vendido' && c.vendidoPorFora) out.push({ id: 'mig-venda-' + c._id, data: movimento('venda_fora', c, { origem: 'importado' }, c.vendidoEm || c.atualizadoEm || ini) });
+      else if ((c.status || 'disponivel') === 'vendido') out.push({ id: 'mig-venda-' + c._id, data: movimento('venda', c, { origem: 'importado', valorVenda: c.valorVenda }, c.vendidoEm || c.atualizadoEm || ini) });
       if (c.deletadoEm) out.push({ id: 'mig-remocao-' + c._id, data: movimento('remocao', c, { origem: 'importado' }, c.deletadoEm) });
     }
     return out;
   }
   const ordenar = movs => movs.slice().sort((a, b) => String(a.em).localeCompare(String(b.em)));
-  // Vendas que valem: uma "venda desfeita" cancela a última venda daquele carro
-  function vendasEfetivas(movs) {
+  // Vendas que valem: uma "venda desfeita" cancela a última venda daquele carro.
+  // Com tipo 'venda_fora': carros que o dono vendeu por fora (sem ganho para a CARRU), cancelados por 'venda_fora_desfeita'.
+  function vendasEfetivas(movs, tipo = 'venda') {
     const pilhas = new Map(), soltas = [];
     for (const m of ordenar(movs)) {
       const k = m.carroId || null;
-      if (m.tipo === 'venda') { if (!k) { soltas.push(m); continue; } if (!pilhas.has(k)) pilhas.set(k, []); pilhas.get(k).push(m); }
-      else if (m.tipo === 'venda_desfeita' && k && pilhas.has(k)) pilhas.get(k).pop();
+      if (m.tipo === tipo) { if (!k) { soltas.push(m); continue; } if (!pilhas.has(k)) pilhas.set(k, []); pilhas.get(k).push(m); }
+      else if (m.tipo === tipo + '_desfeita' && k && pilhas.has(k)) pilhas.get(k).pop();
     }
     return ordenar(soltas.concat(...pilhas.values()));
   }
@@ -368,6 +370,8 @@
       descontoMedio: media(vendas.map(m => num(m.descontoPedido)).filter(v => v != null)),
       entradas: movs.filter(m => m.tipo === 'entrada' && noPeriodo(m.em, p)).length,
       removidos: movs.filter(m => m.tipo === 'remocao' && !m.jaVendido && noPeriodo(m.em, p)).length,
+      // vendidos por fora: saíram do estoque, mas não contam como venda (nem faturamento, nem comissão)
+      vendidosFora: vendasEfetivas(movs, 'venda_fora').filter(m => noPeriodo(m.em, p)).length,
       porEstoque, lista: vendas
     };
   }
@@ -451,6 +455,7 @@
       if (r.repasse.vendas && r.loja.vendas) L.push(`Repasse: ${r.repasse.vendas} (${fmtR(r.repasse.faturamento)}). Loja: ${r.loja.vendas} (${fmtR(r.loja.faturamento)}).`);
     }
     L.push(`Entraram ${atual.entradas} ${atual.entradas === 1 ? 'carro' : 'carros'} no estoque` + (atual.removidos ? ` e ${atual.removidos} ${atual.removidos === 1 ? 'foi removido' : 'foram removidos'} sem venda.` : '.'));
+    if (atual.vendidosFora) L.push(`${atual.vendidosFora} ${atual.vendidosFora === 1 ? 'carro foi vendido' : 'carros foram vendidos'} por fora pelo dono, sem ganho para a CARRU.`);
     if (estoque && estoque.parados.length) L.push(`Atenção: ${estoque.parados.length} ${estoque.parados.length === 1 ? 'carro está' : 'carros estão'} há 60 dias ou mais no estoque.`);
     return L.join(' ');
   }
@@ -503,7 +508,7 @@
       k('Comissões em conta PF', r => r.comissoesPF, 'moeda'), k('Comissões em conta PJ', r => r.comissoesPJ, 'moeda'),
       k('Lucro (vendas com custo)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
       k('Dias médios em estoque', r => r.diasMedio, 'int'), k('Desconto médio sobre o pedido', r => r.descontoMedio, 'moeda'),
-      k('Entradas no estoque', r => r.entradas, 'int'), k('Removidos sem venda', r => r.removidos, 'int'),
+      k('Entradas no estoque', r => r.entradas, 'int'), k('Removidos sem venda', r => r.removidos, 'int'), k('Vendidos por fora (sem ganho)', r => r.vendidosFora || 0, 'int'),
       k('Vendas no Repasse', r => r.porEstoque.repasse.vendas, 'int'), k('Faturamento no Repasse', r => r.porEstoque.repasse.faturamento, 'moeda'), k('Comissões no Repasse', r => r.porEstoque.repasse.comissoes, 'moeda'),
       k('Vendas na Loja', r => r.porEstoque.loja.vendas, 'int'), k('Faturamento na Loja', r => r.porEstoque.loja.faturamento, 'moeda'), k('Comissões na Loja', r => r.porEstoque.loja.comissoes, 'moeda')
     ];
@@ -706,7 +711,7 @@
       ['Vendas', fmtN(a.vendas), varTxt(a.vendas, b.vendas)], ['Faturamento', moeda(a.faturamento), varTxt(a.faturamento, b.faturamento)],
       ['Comissões recebidas', a.comissoes == null ? 'sem comissão' : moeda(a.comissoes), a.comissoes == null ? 'informe a comissão na venda' : varTxt(a.comissoes, b.comissoes)], ['Lucro', a.lucro == null ? 'sem custo' : moeda(a.lucro), a.lucro == null ? 'informe o custo na venda' : varTxt(a.lucro, b.lucro)],
       ['Dias médios em estoque', a.diasMedio == null ? '—' : fmtN(a.diasMedio), ''], ['Entradas no estoque', fmtN(a.entradas), varTxt(a.entradas, b.entradas)],
-      ['Removidos sem venda', fmtN(a.removidos), ''], ['Estoque atual', fmtN(e.qtd) + (e.qtd === 1 ? ' carro' : ' carros'), e.valorPedido ? moeda(e.valorPedido) + ' pedidos' : '']
+      ['Removidos sem venda', fmtN(a.removidos), a.vendidosFora ? `${a.vendidosFora} vendido${a.vendidosFora === 1 ? '' : 's'} por fora` : ''], ['Estoque atual', fmtN(e.qtd) + (e.qtd === 1 ? ' carro' : ' carros'), e.valorPedido ? moeda(e.valorPedido) + ' pedidos' : '']
     ];
     y += 6;
     const cw = (CW - 3 * 4) / 4, ch = 22;

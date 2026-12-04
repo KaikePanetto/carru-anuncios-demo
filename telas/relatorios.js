@@ -203,7 +203,7 @@ function vRelatorios() {
         stat('Ticket médio', r.ticketMedio == null ? '—' : fmtR(r.ticketMedio)),
         stat('Lucro', r.lucro == null ? 'sem custo' : fmtR(r.lucro), r.lucro == null ? 'informe o custo nas vendas' : `${r.vendasComCusto} de ${r.vendas} vendas com custo · margem ${fmtPct(r.margemLucro)}`),
         stat('Dias médios até vender', r.diasMedio == null ? '—' : fmtN(r.diasMedio) + ' dias'),
-        stat('Entradas no estoque', fmtN(r.entradas), r.removidos ? `${r.removidos} ${r.removidos === 1 ? 'removido' : 'removidos'} sem venda` : null),
+        stat('Entradas no estoque', fmtN(r.entradas), [r.removidos ? `${r.removidos} ${r.removidos === 1 ? 'removido' : 'removidos'} sem venda` : '', r.vendidosFora ? `${r.vendidosFora} vendido${r.vendidosFora === 1 ? '' : 's'} por fora` : ''].filter(Boolean).join(' · ') || null),
         stat('Estoque atual', `${fmtN(est.qtd)} ${est.qtd === 1 ? 'carro' : 'carros'}`, `${fmtR(est.valorPedido)} em preço pedido`),
         stat('Parados há 60+ dias', fmtN(est.parados.length), est.parados.length ? 'veja a lista abaixo' : 'nenhum')),
       h('section', { class: 'card stack' },
@@ -258,7 +258,7 @@ function vRelatorios() {
       h('div', { class: 'small muted' }, `${lista.length} ${lista.length === 1 ? 'registro' : 'registros'}` + (lista.length > 300 ? ' (mostrando os 300 mais recentes; a planilha tem todos)' : '')),
       tabelaHTML([
         { nome: 'Data', v: m => new Date(m.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) },
-        { nome: 'Tipo', v: m => h('span', { class: 'chip ' + ({ venda: 'good', remocao: 'bad', venda_desfeita: 'warn' }[m.tipo] || '') }, RG.TIPOS[m.tipo] || m.tipo) },
+        { nome: 'Tipo', v: m => h('span', { class: 'chip ' + ({ venda: 'good', remocao: 'bad', venda_desfeita: 'warn', venda_fora: 'warn', venda_fora_desfeita: 'warn' }[m.tipo] || '') }, RG.TIPOS[m.tipo] || m.tipo) },
         { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Estoque', v: m => RG.ESTOQUES[m.estoque] },
         { nome: 'Valor', num: true, v: m => m.tipo === 'venda' ? fmtR(m.valorVenda) : m.preco ? fmtR(m.preco) : '—' },
         { nome: 'Comissão', num: true, v: m => m.tipo === 'venda' && m.comissao != null ? fmtR(m.comissao) : '—' },

@@ -12,7 +12,7 @@ function chipsFor(c) {
   const out = [];
   if (ehMoto(c)) out.push(h('span', { class: 'chip moto' }, 'Moto'));
   const st = c.status || 'disponivel';
-  if (st === 'vendido') out.push(h('span', { class: 'chip bad' }, 'Vendido'));
+  if (st === 'vendido') out.push(h('span', { class: 'chip bad' }, c.vendidoPorFora ? 'Vendido por fora' : 'Vendido'));
   else if (st === 'reservado') out.push(h('span', { class: 'chip warn' }, 'Reservado'));
   if (mostraMargem(c)) out.push(h('span', { class: 'chip margin' }, 'Margem R$ ' + fmtN(margem(c).valor)));
   if (c.soCombo) out.push(h('span', { class: 'chip warn' }, 'Só em combo'));

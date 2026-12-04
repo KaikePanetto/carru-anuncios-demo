@@ -147,15 +147,17 @@ function vCarro() {
     const antes = c.status || 'disponivel', desfaz = antes === 'vendido' && st !== 'vendido';
     let venda = null;
     if (st === 'vendido') { venda = await vendaBox(c); if (!venda) return; }
-    if (desfaz && !await confirmBox('Desfazer a venda?', `${titulo(c)} volta para o estoque e a venda sai dos relatórios (fica registrada como "venda desfeita").`, 'Desfazer venda')) return;
+    if (desfaz && !await confirmBox('Desfazer a venda?', c.vendidoPorFora ? `${titulo(c)} volta para o estoque (a venda por fora fica registrada como desfeita).` : `${titulo(c)} volta para o estoque e a venda sai dos relatórios (fica registrada como "venda desfeita").`, 'Desfazer venda')) return;
+    const eraFora = !!c.vendidoPorFora;   // guardado antes de salvar (o carro muda depois)
     try {
-      const patch = { status: st, vendidoEm: st === 'vendido' ? nowISO() : null, historico: comHistorico(c, `Situação: ${ST_NOME[antes]} → ${ST_NOME[st]}` + (venda ? ` por ${fmtN(venda.valorVenda)}` : '')) };
-      if (venda) { patch.valorVenda = venda.valorVenda; patch.comissaoRecebida = venda.comissao; Object.assign(patch, destinosNoCarro(venda), compradorNoCarro(venda)); if (venda.custo != null) patch.custo = venda.custo; if (venda.comprador) patch.historico = comHistorico(c, `Situação: ${ST_NOME[antes]} → Vendido por ${fmtN(venda.valorVenda)} para ${venda.comprador.nome}`); }
-      if (desfaz) { patch.valorVenda = null; patch.comissaoRecebida = null; Object.assign(patch, destinosNoCarro(null), compradorNoCarro(null)); }
+      const textoVenda =!venda ? '' : venda.porFora ? ' por fora (o dono vendeu, sem ganho para a CARRU)' : ` por ${fmtN(venda.valorVenda)}` + (venda.comprador ? ` para ${venda.comprador.nome}` : '');
+      const patch = { status: st, vendidoEm: st === 'vendido' ? nowISO() : null, historico: comHistorico(c, `Situação: ${ST_NOME[antes]} → ${ST_NOME[st]}` + textoVenda) };
+      if (venda) Object.assign(patch, camposDaVenda(venda));
+      if (desfaz) Object.assign(patch, camposSemVenda());
       await atualizar(c._id, patch);
-      if (venda) registrarMov('venda', Object.assign({}, c, patch), { valorVenda: venda.valorVenda, comissao: venda.comissao, destinos: venda.destinos });
-      if (desfaz) registrarMov('venda_desfeita', c);
-      toast(st === 'vendido' ? 'Venda registrada' : desfaz ? 'Venda desfeita' : 'Situação atualizada');
+      if (venda) registrarVenda(Object.assign({}, c, patch), venda);
+      if (desfaz) registrarVendaDesfeita(c, eraFora);
+      toast(venda && venda.porFora ? 'Registrado como vendido por fora' : st === 'vendido' ? 'Venda registrada' : desfaz ? 'Venda desfeita' : 'Situação atualizada');
     } catch (e) { toast(dbErro(e)); }
   };
   const setReduziu = async (n) => {
@@ -200,8 +202,9 @@ function vCarro() {
           c.vendeLojaPor ? [h('dt', null, 'Vende na loja por'), h('dd', null, fmtR(c.vendeLojaPor))] : null,
           c.status !== 'vendido' && RG.num(c.comissao) != null ? [h('dt', null, 'Comissão combinada'), h('dd', null, fmtR(c.comissao))] : null,
           RG.num(c.custo) != null ? [h('dt', null, 'Custo'), h('dd', null, fmtR(c.custo))] : null,
-          c.status === 'vendido' && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (RG.num(c.custo) != null ? ` · lucro ${fmtR(c.valorVenda - c.custo)}` : ''))] : null,
-          c.status === 'vendido' ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
+          c.status === 'vendido' && c.vendidoPorFora ? [h('dt', null, 'Venda'), h('dd', null, 'Vendido por fora pelo dono · a CARRU não recebeu nada')] : null,
+          c.status === 'vendido' && !c.vendidoPorFora && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (RG.num(c.custo) != null ? ` · lucro ${fmtR(c.valorVenda - c.custo)}` : ''))] : null,
+          c.status === 'vendido' && !c.vendidoPorFora ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
           c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
           !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null,
           c.placa ? [h('dt', null, 'Placa'), h('dd', null, RG.formatarPlaca(c.placa))] : null),
@@ -214,12 +217,12 @@ function vCarro() {
             if (!await confirmBox('Mover para a lixeira?', `${titulo(c)} sai do estoque e fica na lixeira por ${TRASH_DAYS} dias, podendo ser restaurado.`, 'Mover para a lixeira', true)) return;
             try { await atualizar(c._id, { deletadoEm: nowISO() }); registrarMov('remocao', c); toast('Movido para a lixeira'); go('estoque'); } catch (e) { toast(dbErro(e)); }
           } }, 'Apagar') : null),
-        c.status === 'vendido' ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => corrigirVenda(c) }, 'Corrigir valores da venda')) : null,
+        c.status === 'vendido' && !c.vendidoPorFora ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => corrigirVenda(c) }, 'Corrigir valores da venda')) : null,
         // observação interna: junto da situação/reserva, só aqui na página do carro (nunca nos textos de anúncio)
         String(c.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
           h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna · não aparece nos anúncios'),
           h('div', { style: 'white-space:pre-wrap' }, c.obsInterna.trim())) : null,
-        c.status === 'vendido' ? blocoCompradorCarro(c) : null,
+        c.status === 'vendido' && !c.vendidoPorFora ? blocoCompradorCarro(c) : null,
     blocoDonoCarro(c),
         reduzBox,
         histBox),

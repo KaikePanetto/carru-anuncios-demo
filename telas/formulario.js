@@ -324,11 +324,13 @@ function vForm() {
     // Mudou a situação para "Vendido" no formulário: pergunta o valor real da venda (vai para os relatórios)
     const stAntes = D.id ? ((D.original || {}).status || 'disponivel') : null, stDepois = c.status || 'disponivel';
     const vendeuAgora = stDepois === 'vendido' && stAntes !== 'vendido', desfezVenda = stAntes === 'vendido' && stDepois !== 'vendido';
+    let vendaFeita = null;
     if (vendeuAgora) {
-      const v = await vendaBox(c); if (!v) return;
-      c.valorVenda = v.valorVenda; c.comissaoRecebida = v.comissao; Object.assign(c, destinosNoCarro(v), compradorNoCarro(v)); if (v.custo != null) c.custo = v.custo; c.vendidoEm = nowISO();
+      vendaFeita = await vendaBox(c); if (!vendaFeita) return;
+      Object.assign(c, camposDaVenda(vendaFeita)); c.vendidoEm = nowISO();
     }
-    if (desfezVenda) { c.vendidoEm = null; c.valorVenda = null; c.comissaoRecebida = null; Object.assign(c, destinosNoCarro(null), compradorNoCarro(null)); }
+    const eraFora = !!(D.original || {}).vendidoPorFora;
+    if (desfezVenda) { c.vendidoEm = null; Object.assign(c, camposSemVenda()); }
     D.busy = true; render();
     try {
       const novoPreco = parseNum(c.preco), antigo = parseNum(D.precoOriginal);
@@ -354,8 +356,8 @@ function vForm() {
       const id = await salvarCarro(D.id, c);
       const salvo = Object.assign(JSON.parse(JSON.stringify(c)), { _id: id, criadoEm: c.criadoEm || (D.id ? (S.cars.get(id) || {}).criadoEm : nowISO()) });
       if (!D.id) registrarMov('entrada', salvo);
-      if (vendeuAgora) registrarMov('venda', salvo, { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, custo: c.custo, destinos: c.comissaoDestinos || [] });
-      if (desfezVenda) registrarMov('venda_desfeita', salvo);
+      if (vendeuAgora) registrarVenda(salvo, vendaFeita);
+      if (desfezVenda) registrarVendaDesfeita(salvo, eraFora);
       // Carro já vendido que ganhou ou trocou de proprietário: a venda passa a contar para ele nos relatórios
       if (D.id && !vendeuAgora && stDepois === 'vendido' && (c.proprietarioId || null) !== ((D.original || {}).proprietarioId || null)) donoNaVenda(id, c.proprietarioId);
       if (D.removidas && S.assets) for (const fid of D.removidas) S.assets.delete(fid).catch(() => {});

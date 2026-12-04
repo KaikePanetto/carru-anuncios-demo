@@ -72,6 +72,7 @@ function vendaBox(c, opts = {}) {
       comprador: Object.assign({ tipo: 'PF' }, opts.comprador ? JSON.parse(JSON.stringify(opts.comprador)) : {}),
       compradorId: opts.compradorId || null,
       verComprador: !!(opts.comprador && RG.temProprietario(opts.comprador)),
+      porFora: false,        // o dono vendeu por fora: a CARRU não recebe nada
       mexeu: !!(opts.destinos && opts.destinos.length)   // o usuário (ou a venda corrigida) já definiu a divisão
     };
     const aplicarDestinos = ds => { st.dest = {}; for (const d of RG.normalizarDestinos(ds)) st.dest[d.contaId] = d.valor; };
@@ -141,7 +142,20 @@ function vendaBox(c, opts = {}) {
         onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
       hint ? h('div', { class: 'muted small' }, hint) : null);
     const close = v => { ov.remove(); res(v); };
+    // "Quem vendeu?": a CARRU (pede valor e comissão) ou o dono, por fora (a CARRU não recebe nada). Só para um carro, não para combo nem correção.
+    const podeFora = !opts.combo && !opts.correcao;
+    let btOk = null;
+    const avisoFora = h('div', { class: 'notice warn small', style: 'display:none' }, 'O carro sai do estoque como vendido, mas não entra nas vendas, no faturamento nem nas comissões dos relatórios. Fica registrado como "vendido por fora".');
+    const opcaoQuem = (fora, rotulo) => h('button', { type: 'button', class: 'btn' + (st.porFora === fora ? ' primary' : ''), 'aria-pressed': String(st.porFora === fora), onclick: () => { st.porFora = fora; mostrarQuem(); } }, rotulo);
+    const quemSeg = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
+    function mostrarQuem() {
+      fill(quemSeg, opcaoQuem(false, 'A CARRU'), opcaoQuem(true, 'O dono, por fora'));
+      avisoFora.style.display = st.porFora ? '' : 'none';
+      const parte = ov && ov.querySelector('[data-parte="venda-carru"]'); if (parte) parte.style.display = st.porFora ? 'none' : '';
+      if (btOk) btOk.textContent = st.porFora ? 'Confirmar venda por fora' : 'Confirmar venda';
+    }
     const ok = () => {
+      if (st.porFora) { close({ porFora: true }); return; }
       if (st.valor == null || st.valor <= 0) { toast('Informe o valor da venda'); return; }
       if (st.comissao != null && st.comissao > st.valor) { toast('A comissão não pode ser maior que o valor da venda'); return; }
       const ds = st.comissao == null ? [] : RG.normalizarDestinos(destinos());
@@ -159,21 +173,36 @@ function vendaBox(c, opts = {}) {
     const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(null); } },
       h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.correcao ? 'Corrigir valores da venda' : 'Registrar venda', style: 'max-height:calc(100dvh - 32px);overflow:auto', onsubmit: e => { e.preventDefault(); ok(); } },
         h('h2', null, opts.correcao ? 'Corrigir valores da venda' : opts.combo ? `Combo "${opts.combo}" vendido` : `${titulo(c)} vendido`),
+        podeFora ? h('div', { class: 'field' }, h('label', null, 'Quem vendeu?'), quemSeg) : null,
+        avisoFora,
+        h('div', { class: 'stack', style: 'gap:inherit', 'data-parte': 'venda-carru' },
         h('p', { class: 'muted small', style: 'margin:0' }, (opts.correcao ? `${titulo(c)}. Os relatórios e a planilha são recalculados com os valores novos. ` : '') + 'Esses valores não aparecem em anúncios.'),
         campo('valor', opts.combo ? 'Valor total do combo (R$)' : 'Vendido por (R$)', !opts.combo && c && c.preco ? `Preço pedido: ${fmtR(c.preco)}` : null),
         campo('comissao', opts.combo ? 'Comissão total do combo (R$)' : 'Comissão recebida (R$)', 'O que a CARRU ganhou nesta venda.' + (!opts.combo && !opts.correcao && parseNum(c && c.comissao) != null ? ' Já veio preenchida com a comissão combinada do carro.' : '')),
         blocoDest,
         blocoComprador,
         opts.combo ? null : campo('custo', 'Custo do carro (R$, opcional)', 'Só se a CARRU pagou ou investiu no carro. Em branco, o lucro não é calculado.'),
-        lucroEl,
+        lucroEl),
         h('div', { class: 'actions end' },
           h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, 'Cancelar'),
-          h('button', { type: 'submit', class: 'btn primary' }, opts.correcao ? 'Salvar correção' : 'Confirmar venda'))));
-    atualiza(); atualizaDest();
+          btOk = h('button', { type: 'submit', class: 'btn primary' }, opts.correcao ? 'Salvar correção' : 'Confirmar venda'))));
+    atualiza(); atualizaDest(); if (podeFora) mostrarQuem();
     document.body.append(ov);
     const i = ov.querySelector('input'); i.focus(); i.select();
   });
 }
+// Campos que a venda grava no carro. Venda por fora (o dono vendeu sem a CARRU): sem valor, comissão nem comprador.
+function camposDaVenda(v) {
+  if (v.porFora) return Object.assign({ vendidoPorFora: true, valorVenda: null, comissaoRecebida: null }, destinosNoCarro(null), compradorNoCarro(null));
+  return Object.assign({ vendidoPorFora: false, valorVenda: v.valorVenda, comissaoRecebida: v.comissao }, destinosNoCarro(v), compradorNoCarro(v), v.custo != null ? { custo: v.custo } : {});
+}
+const camposSemVenda = () => Object.assign({ vendidoPorFora: false, valorVenda: null, comissaoRecebida: null }, destinosNoCarro(null), compradorNoCarro(null));
+// Registra nos relatórios: venda normal, ou "vendido por fora" (sai do estoque, mas não conta venda, faturamento nem comissão)
+function registrarVenda(c, v) {
+  if (v.porFora) return registrarMov('venda_fora', c);
+  return registrarMov('venda', c, { valorVenda: v.valorVenda, comissao: v.comissao, destinos: v.destinos || [] });
+}
+const registrarVendaDesfeita = (c, eraFora) => registrarMov(eraFora ? 'venda_fora_desfeita' : 'venda_desfeita', c);
 // Corrige valor de venda, comissão e custo de um carro já vendido.
 // Atualiza a venda registrada (relatórios, planilha e Excel recalculam sozinhos), o carro e o histórico.
 async function corrigirVenda(c) {
