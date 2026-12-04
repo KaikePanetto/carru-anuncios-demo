@@ -182,6 +182,11 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .car .thumb { width: 136px; height: auto; aspect-ratio: 4 / 3; border-radius: 12px; box-shadow: 0 2px 10px rgba(17, 12, 46, .16); align-self: start }
 .car img.thumb { background: var(--brand-soft) linear-gradient(110deg, transparent 30%, rgba(255,255,255,.18) 50%, transparent 70%) }
 @media (max-width: 380px) { .car { grid-template-columns: 112px minmax(0, 1fr); gap: 12px } .car .thumb { width: 112px } }
+/* Foto inteira (sem cortar), com a própria foto desfocada preenchendo as sobras */
+.foto-inteira { position: relative; overflow: hidden; display: block; background: #15121c; isolation: isolate }
+.foto-inteira::before { content: ''; position: absolute; inset: -16px; background: var(--foto) center / cover no-repeat; filter: blur(12px) brightness(.8) saturate(1.1); transform: scale(1.1); z-index: -1 }
+.foto-inteira > img { position: relative; width: 100% !important; height: 100% !important; object-fit: contain; display: block; border-radius: 0 !important; background: none !important; box-shadow: none !important }
+.photo .foto-inteira.mini { width: 128px; height: 96px; border-radius: 10px }
 .car .name { font-size: 1.12rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere }
 .car .sub { font-size: .85rem; color: var(--muted) }
 .price { font-weight: 900; font-size: 1.3rem; font-variant-numeric: tabular-nums; color: var(--brand); margin-top: 2px }
