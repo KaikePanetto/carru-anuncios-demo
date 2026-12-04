@@ -176,8 +176,12 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 16px }
 .car-card { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: 12px; display: grid; gap: 12px; grid-template-rows: 1fr auto; box-shadow: var(--shadow); transition: transform .3s ease, box-shadow .3s ease }
 .car-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-hover) }
-.car { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; width: 100%; color: inherit }
+.car { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 14px; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; width: 100%; color: inherit }
 .thumb { width: 96px; height: 96px; border-radius: 10px; background: var(--brand-soft); object-fit: cover; display: grid; place-items: center; color: var(--brand); font-weight: 900; font-size: 1.4rem; overflow: hidden }
+/* Miniatura no formato da foto do carro (4:3), maior e sem cortar demais */
+.car .thumb { width: 136px; height: auto; aspect-ratio: 4 / 3; border-radius: 12px; box-shadow: 0 2px 10px rgba(17, 12, 46, .16); align-self: start }
+.car img.thumb { background: var(--brand-soft) linear-gradient(110deg, transparent 30%, rgba(255,255,255,.18) 50%, transparent 70%) }
+@media (max-width: 380px) { .car { grid-template-columns: 112px minmax(0, 1fr); gap: 12px } .car .thumb { width: 112px } }
 .car .name { font-size: 1.12rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere }
 .car .sub { font-size: .85rem; color: var(--muted) }
 .price { font-weight: 900; font-size: 1.3rem; font-variant-numeric: tabular-nums; color: var(--brand); margin-top: 2px }
@@ -203,7 +207,7 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 /* Fotos */
 .photos { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity }
 .photo { position: relative; flex: 0 0 auto; scroll-snap-align: start }
-.photo img { width: 100px; height: 100px; object-fit: cover; border-radius: 10px; display: block; background: var(--brand-soft) }
+.photo img { width: 128px; height: 96px; object-fit: cover; border-radius: 10px; display: block; background: var(--brand-soft) }
 .photo .cover { position: absolute; left: 6px; top: 6px; background: var(--accent); color: var(--accent-ink); font-size: .65rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; letter-spacing: .04em }
 .photo .ops { display: flex; gap: 3px; margin-top: 5px }
 .photo .ops button { flex: 1; min-height: 32px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; font-size: .75rem; font-weight: 700; cursor: pointer; padding: 0 4px }
@@ -216,7 +220,7 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .photo.fantasma { box-shadow: 0 14px 34px rgba(17, 12, 46, .35); border-radius: 10px; cursor: grabbing; will-change: transform; background: var(--surface) }
 .photo.fantasma .ops { display: none }
 /* Miniatura de vídeo: travada no tamanho das fotos (100x100), com borda colorida e etiqueta VÍDEO */
-.video-mini-btn { position: relative; display: block; flex: none; box-sizing: border-box; width: 100px; height: 100px; min-height: 0; padding: 0; margin: 0; border: 3px solid var(--accent); border-radius: 10px; overflow: hidden; background: #000; cursor: pointer; line-height: 0 }
+.video-mini-btn { position: relative; display: block; flex: none; box-sizing: border-box; width: 128px; height: 96px; min-height: 0; padding: 0; margin: 0; border: 3px solid var(--accent); border-radius: 10px; overflow: hidden; background: #000; cursor: pointer; line-height: 0 }
 .video-mini-btn video, .video-mini-btn img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; display: block; pointer-events: none; border-radius: 0; background: #000 }
 .video-mini-btn .play { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; display: grid; place-items: center; font-size: .85rem; line-height: 1; padding-left: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85) }
 .video-mini-btn .tag-video { position: absolute; left: 4px; top: 4px; background: var(--accent); color: var(--accent-ink); font-size: .62rem; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 999px; letter-spacing: .04em }
@@ -254,7 +258,7 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 /* Linhas de lista com ações (lixeira, combos salvos): no celular as ações descem para baixo, ocupando a largura toda */
 .rowcard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow) }
 .rowcard.notimg { grid-template-columns: minmax(0, 1fr) auto }
-.rowcard img, .rowcard .thumb { width: 56px; height: 56px; font-size: 1rem; border-radius: 8px }
+.rowcard img, .rowcard .thumb { width: 76px; height: 57px; font-size: 1rem; border-radius: 8px }
 .rowcard .actions > .btn { flex: 0 0 auto; min-width: 110px }
 @media (max-width: 600px) {
   .rowcard, .rowcard.notimg { grid-template-columns: auto minmax(0, 1fr) }
@@ -277,7 +281,7 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 
 /* Seleção de lista e combo */
 .pick { display: grid; grid-template-columns: auto 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow) }
-.pick img, .pick .thumb { width: 56px; height: 56px; font-size: 1rem; border-radius: 8px }
+.pick img, .pick .thumb { width: 76px; height: 57px; font-size: 1rem; border-radius: 8px }
 .pick input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent) }
 .pick .mv { display: flex; flex-direction: column; gap: 2px }
 .pick .mv button { min-width: 38px; min-height: 30px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; cursor: pointer }

@@ -10,10 +10,12 @@ async function comprimir(file) {
   const max = 1600, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const cv = document.createElement('canvas');
   cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
-  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';   // redução nítida (o padrão de alguns navegadores serrilha)
+  g.drawImage(bmp, 0, 0, cv.width, cv.height);
   if (bmp.close) bmp.close();
   // Re-codificar no canvas remove os metadados (inclusive GPS)
-  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('falha')), 'image/jpeg', 0.82));
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('falha')), 'image/jpeg', 0.86));
 }
 
 // ---------- Banco ----------
