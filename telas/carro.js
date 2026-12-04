@@ -24,7 +24,7 @@ function vCarro() {
       if (kind === 'grupo') {
         const r = await iaParagrafo(c, S.ajusteIA || '');
         if (!String(r.paragrafo || '').trim()) throw Object.assign(new Error('vazio'), { code: 'empty_completion' });
-        await atualizar(c._id, { historico: comHistorico(c, 'Nova versão do texto do anúncio gerada pela IA'), textos: Object.assign({}, T, { paragrafo: String(r.paragrafo || T.paragrafo || ''), resumoCurto: String(r.resumoCurto || T.resumoCurto || '') }) });
+        await atualizar(c._id, { historico: comHistorico(c, 'Nova versão do texto do anúncio gerada pela IA'), textos: Object.assign({}, T, { paragrafo: String(r.paragrafo || T.paragrafo || ''), resumoCurto: String(r.resumoCurto || T.resumoCurto || ''), grupoManual: null, grupoManualPreco: null }) });
       } else {
         const r = await iaCatalogo(c, S.ajusteIA || '');
         if (!String(r.descricao || '').trim()) throw Object.assign(new Error('vazio'), { code: 'empty_completion' });
@@ -56,6 +56,8 @@ function vCarro() {
 
   if (S.tab === 'grupo') {
     const txt = textoGrupo(c);
+    const manualGrupo = !!String(T.grupoManual || '').trim();
+    const precoMudou = manualGrupo && parseNum(T.grupoManualPreco) != null && parseNum(T.grupoManualPreco) !== parseNum(c.preco);
     const b = h('button', { class: 'btn' }, 'Gerar outra versão');
     b.onclick = () => regen(b, 'grupo'); busyBtn(b, 'grupo');
     const falhouGrupo = S.falhaTexto && S.falhaTexto.chave === 'grupo' + c._id ? S.falhaTexto.m : null;
@@ -63,19 +65,26 @@ function vCarro() {
     add(panel,
       !T.paragrafo ? h('div', { class: 'notice warn' }, 'Ainda não há texto sobre o estado do carro. Toque em "Gerar outra versão" ou em "Editar texto".') : null,
       h('button', { class: 'btn primary block', onclick: () => { copyText(txt, 'Anúncio'); registrarCopia(c); } }, 'Copiar anúncio'),
-      // Editar à mão: muda só o texto sobre o carro (fica salvo); título, ficha, FIPE, preço e margem continuam automáticos
-      caixaTexto({ id: 'grupo-' + c._id, texto: T.paragrafo, mostrar: () => txt, label: 'Anúncio', aoCopiar: () => registrarCopia(c),
-        dica: 'Edite o texto sobre o carro. Título, ficha, FIPE, preço e margem continuam sendo preenchidos sozinhos.',
+      manualGrupo ? h('div', { class: 'notice ' + (precoMudou ? 'warn' : 'good') + ' small' },
+        h('div', null, precoMudou ? `Anúncio editado à mão. O preço mudou depois da edição (era ${fmtR(T.grupoManualPreco)}, agora ${fmtR(c.preco)}): confira o texto.` : 'Anúncio editado à mão. Mudanças de preço, km ou do texto da IA não entram nele até você voltar ao automático.'),
+        h('div', { class: 'actions', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+          if (!await confirmBox('Voltar ao anúncio automático?', 'O texto editado à mão é descartado e o anúncio volta a ser montado com os dados do carro.', 'Voltar ao automático')) return;
+          try { await atualizar(c._id, { historico: comHistorico(c, 'Anúncio voltou ao automático'), textos: Object.assign({}, T, { grupoManual: null, grupoManualPreco: null }) }); toast('Anúncio automático de volta'); } catch (er) { toast(dbErro(er)); }
+        } }, 'Voltar ao automático'))) : null,
+      // Editar à mão: muda o anúncio inteiro (fica salvo). Se o texto voltar a ser igual ao automático, deixa de ser manual.
+      caixaTexto({ id: 'grupo-' + c._id, texto: txt, label: 'Anúncio', aoCopiar: () => registrarCopia(c),
+        dica: 'Pode mudar tudo: título, ficha, texto, preço. Depois de editado, o anúncio não se atualiza sozinho (preço, km, texto da IA) até você voltar ao automático.',
         aoSalvar: async v => {
-          v = String(v || '').trim();
-          if (v === String(T.paragrafo || '').trim()) return;
-          try { await atualizar(c._id, { historico: comHistorico(c, 'Texto do anúncio editado à mão'), textos: Object.assign({}, T, { paragrafo: v }) }); toast('Texto salvo'); } catch (er) { toast(dbErro(er)); }
+          v = String(v || '').replace(/\s+$/, '');
+          if (v.trim() === txt.trim()) return;
+          const auto = v.trim() === textoGrupoAuto(c).trim() || !v.trim();
+          try { await atualizar(c._id, { historico: comHistorico(c, auto ? 'Anúncio voltou ao automático' : 'Anúncio editado à mão'), textos: Object.assign({}, T, auto ? { grupoManual: null, grupoManualPreco: null } : { grupoManual: v, grupoManualPreco: parseNum(c.preco) }) }); toast('Anúncio salvo'); } catch (er) { toast(dbErro(er)); }
         } }),
       // pedido opcional para a próxima versão da IA (ex.: "mais animado", "destacar que é único dono")
       h('div', { class: 'field' }, h('label', { for: 't-ajuste-grupo' }, 'Pedir ajuste à IA (opcional)'),
         h('input', { id: 't-ajuste-grupo', type: 'text', value: S.ajusteIA || '', placeholder: 'Ex.: mais animado, destacar que é único dono, citar o teto solar',
           oninput: e => { S.ajusteIA = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } } })),
-      h('div', { class: 'muted small' }, 'A IA reescreve o texto do estado seguindo o seu pedido, mas só com as informações do carro.'),
+      h('div', { class: 'muted small' }, 'A IA reescreve o texto do estado seguindo o seu pedido, mas só com as informações do carro.' + (manualGrupo ? ' A versão nova substitui o anúncio editado à mão.' : '')),
       h('div', { class: 'actions' }, b),
       falhouGrupo && S.writing !== 'grupo' + c._id ? h('div', { class: 'notice bad', role: 'status' }, h('b', null, 'Não consegui escrever o texto agora. '), falhouGrupo) : null,
       h('div', { class: 'muted small' }, motivoMargem(c)));
@@ -111,7 +120,8 @@ function vCarro() {
         add(panel,
           h('button', { class: 'btn primary block', onclick: () => { copyText(comPreco(T.catalogoDesc, c), 'Descrição'); registrarCopia(c); } }, 'Copiar descrição do catálogo'),
           fichaOk ? null : h('div', { class: 'notice warn' }, 'Confira a ficha técnica antes de publicar. A IA pode errar números de potência, consumo e porta-malas.'),
-          h('div', { class: 'copyrow' }, h('div', { class: 'field' }, h('label', null, `Nome do produto (${(T.catalogoNome || '').length}/60)`), h('div', { class: 'bubble' }, T.catalogoNome || '')), h('button', { class: 'btn', onclick: () => copyText(T.catalogoNome || '', 'Nome') }, 'Copiar')),
+          h('div', { class: 'field' }, h('label', null, `Nome do produto (${(T.catalogoNome || '').length}/60)`),
+            caixaTexto({ id: 'nome-' + c._id, texto: T.catalogoNome, label: 'Nome', aoSalvar: v => salvarTexto('catalogoNome')(String(v || '').replace(/\s+/g, ' ').trim()), dica: 'O catálogo do WhatsApp aceita até 60 caracteres.' })),
           h('div', { class: 'copyrow' }, h('div', { class: 'field' }, h('label', null, 'Preço · aparece como ' + precoTxt), h('div', { class: 'bubble' }, String(parseNum(c.preco) || ''))), h('button', { class: 'btn', onclick: () => copyText(String(parseNum(c.preco) || ''), 'Preço') }, 'Copiar')),
           h('div', { class: 'field' }, h('label', null, 'Descrição do catálogo'),
             caixaTexto({ id: 'cat-' + c._id, texto: T.catalogoDesc, mostrar: t => comPreco(t, c), label: 'Descrição', aoCopiar: () => registrarCopia(c), aoSalvar: salvarTexto('catalogoDesc'), dica: dicaPreco })),

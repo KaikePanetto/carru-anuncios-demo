@@ -5,7 +5,10 @@
 // ---------- Modelos de texto ----------
 // normTxt e semRepetir ficam em regras.js (testados em testes.html)
 const { normTxt, semRepetir } = RG;
-function textoGrupo(c) {
+// Anúncio do grupo: o texto editado à mão (textos.grupoManual), se houver; senão o montado automaticamente
+function textoGrupo(c) { const m = c && c.textos && c.textos.grupoManual; return m && String(m).trim() ? String(m) : textoGrupoAuto(c); }
+// Anúncio montado automaticamente com os dados do carro e o texto do estado
+function textoGrupoAuto(c) {
   const L = [];
   const reduziu = (c.reduzirRestante || 0) > 0;
   if (reduziu) L.push('*REDUZIU*', '');   // chamada no topo quando o preço baixou
