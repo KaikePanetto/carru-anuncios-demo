@@ -99,14 +99,6 @@ const nomeTipo = c => ehMoto(c) ? 'moto' : 'carro';
 const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || (ehMoto(c) ? 'Moto sem nome' : 'Carro sem nome');
 const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
 const blobUrl = id => (window.CARRU_FOTO_URL ? window.CARRU_FOTO_URL(id) : '/_blob/' + id);
-// Foto inteira, sem cortar: a imagem cabe na caixa e o espaço que sobra é preenchido com a própria foto desfocada ao fundo.
-// attrs vão para a caixa (classe, onclick...); img recebe alt e o resto da imagem.
-function fotoInteira(src, attrs = {}, img = {}) {
-  const caixa = h('div', Object.assign({}, attrs, { class: ((attrs.class || '') + ' foto-inteira').trim() }));
-  caixa.style.setProperty('--foto', `url("${String(src).replace(/"/g, '%22')}")`);
-  caixa.append(h('img', Object.assign({ src, alt: '', loading: 'lazy', decoding: 'async' }, img)));
-  return caixa;
-}
 function toast(msg) {
   const t = h('div', { class: 'toast', role: 'status' }, msg);
   document.body.append(t);

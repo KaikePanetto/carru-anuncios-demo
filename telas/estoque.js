@@ -5,7 +5,7 @@
 // ---------- Tela: Estoque ----------
 function thumbFor(c, cls) {
   const id = (c.fotos || [])[0];
-  if (id) return fotoInteira(blobUrl(id), { class: cls || 'thumb' }, { onerror: e => { e.target.parentNode.replaceWith(h('div', { class: cls || 'thumb' }, 'sem foto')); } });
+  if (id) return h('img', { class: cls || 'thumb', src: blobUrl(id), alt: '', loading: 'lazy', onerror: e => { e.target.replaceWith(h('div', { class: cls || 'thumb' }, 'sem foto')); } });
   return h('div', { class: cls || 'thumb', 'aria-hidden': 'true' }, (c.marca || '?').slice(0, 2).toUpperCase());
 }
 function chipsFor(c) {
