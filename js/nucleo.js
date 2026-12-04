@@ -146,7 +146,7 @@ function caixaTexto({ id, texto, mostrar = t => t, label, aoCopiar, aoSalvar, di
   if (S.editando !== id) return h('div', { class: 'stack', style: 'gap:8px' },
     bubble(mostrar(texto || ''), label, aoCopiar),
     h('div', { class: 'spread' }, h('span', { class: 'muted small' }, 'Toque no texto para copiar.'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => { S.editando = id; S.editRascunho = texto || ''; render(); } }, 'Editar texto')));
+      h('button', { class: 'btn', type: 'button', onclick: () => { S.editando = id; S.editRascunho = texto || ''; render(); } }, 'Editar texto')));
   const ta = h('textarea', { class: 'autogrow', value: S.editRascunho ?? texto ?? '', 'aria-label': 'Editar ' + (label || 'texto') });
   const ajusta = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
   ta.addEventListener('input', () => { S.editRascunho = ta.value; ajusta(); });

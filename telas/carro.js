@@ -61,10 +61,16 @@ function vCarro() {
     const falhouGrupo = S.falhaTexto && S.falhaTexto.chave === 'grupo' + c._id ? S.falhaTexto.m : null;
     copyMain = { txt, label: 'Anúncio', btn: 'Copiar anúncio' };
     add(panel,
-      !T.paragrafo ? h('div', { class: 'notice warn' }, 'Ainda não há texto sobre o estado do carro. Toque em "Gerar outra versão" ou escreva em Editar.') : null,
+      !T.paragrafo ? h('div', { class: 'notice warn' }, 'Ainda não há texto sobre o estado do carro. Toque em "Gerar outra versão" ou em "Editar texto".') : null,
       h('button', { class: 'btn primary block', onclick: () => { copyText(txt, 'Anúncio'); registrarCopia(c); } }, 'Copiar anúncio'),
-      bubble(txt, 'Anúncio', () => registrarCopia(c)),
-      h('div', { class: 'muted small' }, 'Dica: toque no texto para copiar tudo.'),
+      // Editar à mão: muda só o texto sobre o carro (fica salvo); título, ficha, FIPE, preço e margem continuam automáticos
+      caixaTexto({ id: 'grupo-' + c._id, texto: T.paragrafo, mostrar: () => txt, label: 'Anúncio', aoCopiar: () => registrarCopia(c),
+        dica: 'Edite o texto sobre o carro. Título, ficha, FIPE, preço e margem continuam sendo preenchidos sozinhos.',
+        aoSalvar: async v => {
+          v = String(v || '').trim();
+          if (v === String(T.paragrafo || '').trim()) return;
+          try { await atualizar(c._id, { historico: comHistorico(c, 'Texto do anúncio editado à mão'), textos: Object.assign({}, T, { paragrafo: v }) }); toast('Texto salvo'); } catch (er) { toast(dbErro(er)); }
+        } }),
       // pedido opcional para a próxima versão da IA (ex.: "mais animado", "destacar que é único dono")
       h('div', { class: 'field' }, h('label', { for: 't-ajuste-grupo' }, 'Pedir ajuste à IA (opcional)'),
         h('input', { id: 't-ajuste-grupo', type: 'text', value: S.ajusteIA || '', placeholder: 'Ex.: mais animado, destacar que é único dono, citar o teto solar',
