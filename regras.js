@@ -12,6 +12,27 @@
   // Compara textos ignorando maiúsculas, acentos, pontuação e espaços extras.
   const normTxt = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   // Remove linhas e frases repetidas (mantém a primeira vez que aparecem).
+  // Troca valores antigos pelos novos dentro de um texto editado à mão (ex.: o preço mudou no cadastro).
+  // pares: [[antigo, novo], ...]. Uma passada só (não troca em cadeia), o mais longo primeiro, e números não
+  // são trocados no meio de outro número ("60.000" não mexe em "160.000"). Se o mesmo valor antigo teria dois
+  // destinos diferentes, ele é ignorado (ambíguo). Devolve { texto, trocados: [antigos achados], faltaram: [antigos não achados] }.
+  function trocarValores(texto, pares) {
+    texto = String(texto || '');
+    const mapa = new Map(), ambiguos = new Set();
+    for (const [a0, b0] of pares || []) {
+      const a = String(a0 == null ? '' : a0).trim(), b = String(b0 == null ? '' : b0).trim();
+      if (!a || a === b) continue;
+      if (mapa.has(a) && mapa.get(a) !== b) ambiguos.add(a); else mapa.set(a, b);
+    }
+    for (const a of ambiguos) mapa.delete(a);
+    if (!mapa.size) return { texto, trocados: [], faltaram: [] };
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const antigos = [...mapa.keys()].sort((x, y) => y.length - x.length);
+    const re = new RegExp('(?<![\\d.,])(?:' + antigos.map(esc).join('|') + ')(?![\\d]|[.,]\\d)', 'g');
+    const achados = new Set();
+    const novo = texto.replace(re, m => { achados.add(m); return mapa.get(m); });
+    return { texto: novo, trocados: antigos.filter(a => achados.has(a)), faltaram: antigos.filter(a => !achados.has(a)) };
+  }
   function semRepetir(linhas) {
     const vistas = new Set(), out = [];
     for (const linha of linhas) {
@@ -787,7 +808,7 @@
   }
 
   g.CARRU_REGRAS = {
-    normTxt, semRepetir, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
+    normTxt, semRepetir, trocarValores, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
     TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };

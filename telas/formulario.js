@@ -353,6 +353,8 @@ function vForm() {
         if (mud.length) c.historico = comHistorico(c, ...mud);
       }
       if (c.status === 'vendido' && !c.vendidoEm) c.vendidoEm = nowISO();
+      // Anúncio do grupo editado à mão: leva junto os valores que mudaram (preço, km, FIPE...)
+      if (D.id && D.original) { const novosTextos = atualizarAnuncioManual(D.original, c); if (novosTextos) c.textos = novosTextos; }
       const id = await salvarCarro(D.id, c);
       const salvo = Object.assign(JSON.parse(JSON.stringify(c)), { _id: id, criadoEm: c.criadoEm || (D.id ? (S.cars.get(id) || {}).criadoEm : nowISO()) });
       if (!D.id) registrarMov('entrada', salvo);

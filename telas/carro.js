@@ -66,14 +66,14 @@ function vCarro() {
       !T.paragrafo ? h('div', { class: 'notice warn' }, 'Ainda não há texto sobre o estado do carro. Toque em "Gerar outra versão" ou em "Editar texto".') : null,
       h('button', { class: 'btn primary block', onclick: () => { copyText(txt, 'Anúncio'); registrarCopia(c); } }, 'Copiar anúncio'),
       manualGrupo ? h('div', { class: 'notice ' + (precoMudou ? 'warn' : 'good') + ' small' },
-        h('div', null, precoMudou ? `Anúncio editado à mão. O preço mudou depois da edição (era ${fmtR(T.grupoManualPreco)}, agora ${fmtR(c.preco)}): confira o texto.` : 'Anúncio editado à mão. Mudanças de preço, km ou do texto da IA não entram nele até você voltar ao automático.'),
+        h('div', null, precoMudou ? `Anúncio editado à mão. O preço mudou para ${fmtR(c.preco)}, mas não achei o preço antigo (${fmtR(T.grupoManualPreco)}) no seu texto para trocar: confira o anúncio.` : 'Anúncio editado à mão. Quando você muda preço, FIPE, km, ano, cor ou câmbio em Editar, o app troca esses valores no seu texto; o resto fica como você escreveu.'),
         h('div', { class: 'actions', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
           if (!await confirmBox('Voltar ao anúncio automático?', 'O texto editado à mão é descartado e o anúncio volta a ser montado com os dados do carro.', 'Voltar ao automático')) return;
           try { await atualizar(c._id, { historico: comHistorico(c, 'Anúncio voltou ao automático'), textos: Object.assign({}, T, { grupoManual: null, grupoManualPreco: null }) }); toast('Anúncio automático de volta'); } catch (er) { toast(dbErro(er)); }
         } }, 'Voltar ao automático'))) : null,
       // Editar à mão: muda o anúncio inteiro (fica salvo). Se o texto voltar a ser igual ao automático, deixa de ser manual.
       caixaTexto({ id: 'grupo-' + c._id, texto: txt, label: 'Anúncio', aoCopiar: () => registrarCopia(c),
-        dica: 'Pode mudar tudo: título, ficha, texto, preço. Depois de editado, o anúncio não se atualiza sozinho (preço, km, texto da IA) até você voltar ao automático.',
+        dica: 'Pode mudar tudo: título, ficha, texto, preço. Se depois mudar preço, FIPE, km, ano, cor ou câmbio em Editar, o app troca esses valores aqui (escreva os números como o app escreve, ex.: R$ 60.000,00 ou 60.000).',
         aoSalvar: async v => {
           v = String(v || '').replace(/\s+$/, '');
           if (v.trim() === txt.trim()) return;

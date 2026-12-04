@@ -193,6 +193,26 @@ function vendaBox(c, opts = {}) {
     const i = ov.querySelector('input'); i.focus(); i.select();
   });
 }
+// Anúncio do grupo editado à mão: quando um dado muda no cadastro, troca o valor antigo pelo novo dentro do texto.
+// Devolve os textos atualizados (ou null se não havia texto manual). O preço guardado só avança se o preço foi achado
+// no texto; senão o aviso "o preço mudou" continua aparecendo na tela do carro.
+function atualizarAnuncioManual(antes, depois) {
+  const T = depois.textos || {};
+  if (!String(T.grupoManual || '').trim()) return null;
+  const pares = [];
+  const dinheiro = (a, b) => { a = parseNum(a); b = parseNum(b); if (a == null || b == null) return; pares.push([fmtR(a), fmtR(b)], [fmtN(a), fmtN(b)]); };
+  dinheiro(antes.preco, depois.preco); dinheiro(antes.fipe, depois.fipe);
+  const mA = margem(antes), mB = margem(depois); if (mA && mB) dinheiro(mA.valor, mB.valor);
+  if (parseNum(antes.km) != null && parseNum(depois.km) != null) pares.push([fmtN(parseNum(antes.km)), fmtN(parseNum(depois.km))]);
+  for (const k of ['ano', 'versao', 'cor', 'cambio', 'combustivel', 'cidade']) {
+    const a = String(antes[k] || '').trim(), b = String(depois[k] || '').trim();
+    if (a && b && a !== b) pares.push([a, b], [up(a), up(b)]);
+  }
+  const r = RG.trocarValores(T.grupoManual, pares);
+  if (!r.trocados.length) return null;
+  const precoAchado = parseNum(antes.preco) != null && r.trocados.some(x => x === fmtR(parseNum(antes.preco)) || x === fmtN(parseNum(antes.preco)));
+  return Object.assign({}, T, { grupoManual: r.texto }, precoAchado ? { grupoManualPreco: parseNum(depois.preco) } : {});
+}
 // Campos que a venda grava no carro. Venda por fora (o dono vendeu sem a CARRU): sem valor, comissão nem comprador.
 function camposDaVenda(v) {
   if (v.porFora) return Object.assign({ vendidoPorFora: true, valorVenda: null, comissaoRecebida: null }, destinosNoCarro(null), compradorNoCarro(null));
