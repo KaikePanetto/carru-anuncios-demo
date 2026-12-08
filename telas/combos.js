@@ -102,7 +102,7 @@ function secaoSoCombo(soCombo, soltos, marcados) {
       if (em.length) return h('button', { class: 'pick sem-marcar', type: 'button', style: 'cursor:pointer;text-align:left;width:100%', onclick: () => go('comboDet', { comboId: em[0]._id }) }, thumbFor(c), info, h('span', { class: 'small muted' }, 'Ver combo ›'));
       const cx = h('input', { type: 'checkbox', checked: marcados.has(c._id) ? true : null, 'aria-label': 'Marcar ' + titulo(c), onchange: e => { e.target.checked ? marcados.add(c._id) : marcados.delete(c._id); render(); } });
       return h('label', { class: 'pick' + (marcados.has(c._id) ? ' on' : ''), style: 'cursor:pointer' }, cx, thumbFor(c), info,
-        h('button', { class: 'btn ghost small', type: 'button', onclick: e => { e.preventDefault(); go('carro', { carId: c._id, tab: null }); } }, 'Abrir'));
+        h('button', { class: 'btn small', type: 'button', onclick: e => { e.preventDefault(); editarCarro(c._id); } }, 'Editar'));
     })),
     soltos.length ? h('div', { class: 'actions' },
       h('button', { class: 'btn primary', type: 'button', disabled: n ? null : true, onclick: () => abrirFormCombo(null, ids()) }, n ? `Juntar ${n} em um combo novo` : 'Marque os carros para juntar'),
@@ -149,7 +149,9 @@ function vComboDet() {
         h('div', { style: 'min-width:0' },
           h('div', { style: 'font-weight:600' }, `${i + 1}) ${titulo(c)}`),
           h('div', { class: 'small muted' }, [c.versao, c.ano, c.km != null && c.km !== '' ? fmtN(c.km) + ' km' : '', c.preco ? fmtR(c.preco) : 'sem preço'].filter(Boolean).join(' · ')),
-          h('div', { class: 'chips' }, chipsFor(c), fora ? h('span', { class: 'chip warn' }, 'Fora do texto') : null)),
+          h('div', { class: 'chips' }, chipsFor(c), fora ? h('span', { class: 'chip warn' }, 'Fora do texto') : null),
+          String((c.textos && c.textos.resumoCurto) || '').trim() ? h('div', { class: 'small' }, '“' + String(c.textos.resumoCurto).trim() + '”') : h('div', { class: 'small muted' }, 'Sem frase curta (toque em Editar para escrever)'),
+          vendido ? null : h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px', onclick: () => editarCarro(c._id) }, 'Editar')),
         vendido ? null : h('div', { class: 'mv' },
           h('button', { 'aria-label': 'Subir', disabled: i <= 0 ? true : null, onclick: () => mover(i, -1) }, '▲'),
           h('button', { 'aria-label': 'Descer', disabled: i >= ids.length - 1 ? true : null, onclick: () => mover(i, 1) }, '▼'),
@@ -158,7 +160,7 @@ function vComboDet() {
     vendido ? null : h('div', { class: 'actions' },
       h('button', { class: 'btn primary', onclick: () => { S.novoTipo = 'carro'; novoCarro({ soCombo: true, returnTo: { combo: cb._id } }); } }, todos.length ? '+ Adicionar mais um carro' : '+ Cadastrar o 1º carro'),
       h('button', { class: 'btn', onclick: () => escolherDoEstoque(cb) }, 'Escolher do estoque')),
-    vendido ? null : h('div', { class: 'muted small' }, 'Cada carro tem o mesmo cadastro do repasse (fotos, texto, preço). Toque no carro para abrir e editar. A ordem aqui é a ordem no texto.'));
+    vendido ? null : h('div', { class: 'muted small' }, 'Cada carro tem o mesmo cadastro do repasse. "Editar" muda preço, FIPE, km, versão e a frase curta que vai no combo. A ordem aqui é a ordem no texto.'));
 
   // ---- texto do combo ----
   const b = h('button', { class: 'btn' }, 'Gerar outra versão');
@@ -168,7 +170,7 @@ function vComboDet() {
   const textoBox = h('div', { class: 'card stack', style: 'position:sticky;top:80px' },
     h('h3', null, 'Texto do combo'),
     h('button', { class: 'btn primary block', disabled: podeCopiar ? null : true, onclick: () => copyText(txt, 'Combo') }, 'Copiar combo'),
-    !noTexto.length ? h('div', { class: 'notice warn' }, 'Adicione os carros do combo.') : !parseNum(cb.valor) ? h('div', { class: 'notice warn' }, 'Informe o valor do combo em "Editar combo".') : null,
+    !noTexto.length ? h('div', { class: 'notice warn' }, 'Adicione os carros do combo.') : !parseNum(cb.valor) ? h('div', { class: 'notice warn' }, 'Informe o valor do combo em "Editar título e valor".') : null,
     manual ? h('div', { class: 'notice ' + (valorMudou ? 'warn' : 'good') + ' small' },
       h('div', null, valorMudou ? `Texto editado à mão. O valor do combo mudou para ${fmtR(cb.valor)}, mas não achei o valor antigo (${fmtR(cb.textoManualValor)}) no texto: confira.` : 'Texto editado à mão. Quando você muda o valor do combo ou preço, km e outros dados dos carros, o app troca esses valores no texto; carros novos no combo só entram ao voltar ao automático.'),
       h('div', { class: 'actions', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -176,7 +178,7 @@ function vComboDet() {
         try { await salvarComboDoc(cb._id, { textoManual: null, textoManualValor: null }); toast('Texto automático de volta'); render(); } catch (er) { toast(dbErro(er)); }
       } }, 'Voltar ao automático'))) : null,
     noTexto.length ? caixaTexto({ id: 'combo-' + cb._id, texto: txt, label: 'Combo',
-      dica: 'Pode mudar tudo. Os números do valor e dos carros se atualizam sozinhos quando estão escritos como o app escreve (ex.: R$ 83.500,00).',
+      dica: 'Pode mudar tudo. Os números do valor e dos carros se atualizam sozinhos quando estão escritos como o app escreve (ex.: 83.500).',
       aoSalvar: async v => {
         v = String(v || '').replace(/\s+$/, '');
         if (v.trim() === txt.trim()) return;
@@ -186,7 +188,7 @@ function vComboDet() {
     vendido || !noTexto.length ? null : h('div', { class: 'field' }, h('label', { for: 't-ajuste-combo' }, 'Pedir ajuste à IA (opcional)'),
       h('input', { id: 't-ajuste-combo', type: 'text', value: S.ajusteIA || '', placeholder: 'Ex.: mais animado, destacar que estão prontos', oninput: e => { S.ajusteIA = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } } })),
     vendido || !noTexto.length ? null : h('div', { class: 'actions' }, b),
-    vendido || !noTexto.length ? null : h('div', { class: 'muted small' }, 'A IA reescreve o texto de cada carro do combo (o mesmo do anúncio do repasse), seguindo o seu pedido e só com as informações dos carros.' + (manual ? ' A versão nova substitui o texto editado à mão.' : '')),
+    vendido || !noTexto.length ? null : h('div', { class: 'muted small' }, 'A IA reescreve a frase curta de cada carro do combo (e o texto do anúncio dele), seguindo o seu pedido e só com as informações dos carros.' + (manual ? ' A versão nova substitui o texto editado à mão.' : '')),
     S.falhaTexto && S.falhaTexto.chave === 'combo' + cb._id && S.writing !== 'combo' + cb._id ? h('div', { class: 'notice bad', role: 'status' }, h('b', null, 'Não consegui escrever o texto agora. '), S.falhaTexto.m) : null);
 
   return h('div', { class: 'stack' },
@@ -204,7 +206,7 @@ function vComboDet() {
           vendido && parseNum(cb.valorVendido) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(cb.valorVendido))] : null,
           vendido && parseNum(cb.comissaoRecebida) != null ? [h('dt', null, 'Comissão recebida'), h('dd', null, fmtR(cb.comissaoRecebida))] : null),
         vendido ? null : h('div', { class: 'actions grid n' + (S.admin ? 3 : 2) },
-          h('button', { class: 'btn', onclick: () => abrirFormCombo(cb) }, 'Editar combo'),
+          h('button', { class: 'btn', onclick: () => abrirFormCombo(cb) }, 'Editar título e valor'),
           h('button', { class: 'btn', onclick: () => venderCombo(cb) }, 'Vendido'),
           S.admin ? h('button', { class: 'btn danger', onclick: async () => {
             if (!await confirmBox('Apagar o combo?', 'Só o combo some. Os carros continuam cadastrados' + (todos.some(c => c.soCombo) ? ' (os que só vendem junto ficam na lista "fora de um combo").' : '.'), 'Apagar combo', true)) return;

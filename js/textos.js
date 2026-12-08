@@ -51,15 +51,18 @@ function textoLista(cars) {
   p.push(`*${S.cfg.listaFecho}*`);
   return p.join('\n');
 }
-// Bloco de um carro dentro do combo: o mesmo modelo do anúncio do repasse (ou o anúncio editado à mão),
-// sem o aviso final e sem a etiqueta (REDUZIU), numerado ("*1) FIAT ARGO*")
+// Bloco de um carro dentro do combo: curto, sem a descrição grande do anúncio.
+// Nome e versão, ano e câmbio, km, FIPE, preço e a "frase curta" do carro (textos.resumoCurto)
 function blocoCombo(c, n) {
-  const aviso = `_${S.cfg.aviso}_`.trim();
-  const ls = textoGrupo(c).split('\n').filter(l => l.trim() !== aviso);
-  while (ls.length && (!ls[0].trim() || /^\*?REDUZIU\*?$/i.test(ls[0].trim()))) ls.shift();
-  while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
-  if (ls.length && ls[0].startsWith('*')) ls[0] = `*${n}) ` + ls[0].slice(1); else ls.unshift(`*${n})*`);
-  return ls.join('\n').replace(/ \*\(REDUZIU\)\*/g, '');
+  const L = [`*${n}) ${up([titulo(c), c.versao].filter(Boolean).join(' '))}*`];
+  const linha = [c.ano, c.cambio ? String(c.cambio).toLowerCase() : ''].filter(Boolean).join(', ');
+  if (linha) L.push(linha);
+  if (c.km != null && c.km !== '') L.push(fmtN(c.km) + 'km');
+  if (c.fipe) L.push(`Fipe: ${fmtN(c.fipe)}`);
+  if (c.preco) L.push(`Preço: ${fmtN(c.preco)}`);
+  const r = String((c.textos && c.textos.resumoCurto) || '').trim();
+  if (r) L.push(r);
+  return L.join('\n');
 }
 function textoCombo(cars, tituloCombo, valor) {
   const p = [`*COMBO ESPECIAL ${up(tituloCombo || '').trim()}. OPORTUNIDADE!*`.replace(' .', '.'), ''];
