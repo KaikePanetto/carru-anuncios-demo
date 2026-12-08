@@ -62,8 +62,11 @@ function vCombos() {
   let list = filtro === 'abertos' ? todos.filter(x => x.status !== 'vendido') : filtro === 'vendidos' ? todos.filter(x => x.status === 'vendido') : todos;
   list.sort((a, b) => String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')));
   const abertos = todos.filter(x => x.status !== 'vendido').length;
-  // Carros "só vende junto" que não estão em nenhum combo aberto (não aparecem no Repasse, então ficam avisados aqui)
-  const soltos = [...S.cars.values()].filter(c => c.soCombo && disponivel(c) && !combosDoCarro(c._id).length);
+  // Carros "só vende junto" (não aparecem no Repasse): todos os que estão no estoque, com o combo em que estão
+  const soCombo = [...S.cars.values()].filter(c => c.soCombo && noEstoqueCombo(c))
+    .sort((a, b) => (combosDoCarro(a._id).length - combosDoCarro(b._id).length) || String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
+  const soltos = soCombo.filter(c => !combosDoCarro(c._id).length);
+  const marcados = S.soltosMarcados = new Set([...(S.soltosMarcados || [])].filter(id => soltos.some(c => c._id === id)));
   return h('div', { class: 'stack' },
     h('div', { class: 'pagehead' },
       h('div', null, h('h1', null, 'Combos'),
@@ -77,11 +80,47 @@ function vCombos() {
         h('h2', null, filtro === 'vendidos' ? 'Nenhum combo vendido' : 'Nenhum combo aqui ainda'),
         h('p', null, 'Cadastre o combo com o título e o valor, depois os carros, um por um, com o mesmo cadastro do repasse.'),
         filtro === 'vendidos' ? null : h('button', { class: 'btn accent', onclick: () => abrirFormCombo(null) }, '+ Cadastrar o primeiro combo')),
-    soltos.length ? h('section', { class: 'card stack' },
-      h('h3', null, `Carros só para combo fora de um combo (${soltos.length})`),
-      h('div', { class: 'muted small' }, 'Estes carros não aparecem no Repasse. Abra um combo e use "Escolher do estoque" para colocá-los nele.'),
-      h('div', { class: 'stack', style: 'gap:6px' }, soltos.map(c => h('button', { class: 'rowcard', style: 'cursor:pointer;text-align:left;width:100%', onclick: () => go('carro', { carId: c._id, tab: null }) },
-        thumbFor(c), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:600' }, titulo(c)), h('div', { class: 'small muted' }, [c.versao, c.ano, c.preco ? fmtR(c.preco) : ''].filter(Boolean).join(' · '))))))) : null);
+    soCombo.length ? secaoSoCombo(soCombo, soltos, marcados) : null);
+}
+// Estoque de um combo: no estoque e ainda não vendido (reservado também entra)
+const noEstoqueCombo = c => ativo(c) && (c.status || 'disponivel') !== 'vendido';
+// Seção com os carros "só para combo": marque os que estão fora de um combo e junte num combo novo ou num que já existe
+function secaoSoCombo(soCombo, soltos, marcados) {
+  const n = marcados.size;
+  const abertos = [...S.combos.values()].filter(cb => cb.status !== 'vendido');
+  const ids = () => soltos.filter(c => marcados.has(c._id)).map(c => c._id);
+  return h('section', { class: 'card stack' },
+    h('div', { class: 'spread' }, h('h3', null, `Carros só para combo (${soCombo.length})`),
+      soltos.length > 1 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { S.soltosMarcados = n === soltos.length ? new Set() : new Set(soltos.map(c => c._id)); render(); } }, n === soltos.length ? 'Desmarcar todos' : 'Marcar todos') : null),
+    h('div', { class: 'muted small' }, soltos.length ? 'Estes carros não aparecem no Repasse. Marque os que estão fora de um combo e junte num combo.' : 'Todos já estão em algum combo. Toque no carro para abrir.'),
+    h('div', { class: 'stack', style: 'gap:6px' }, soCombo.map(c => {
+      const em = combosDoCarro(c._id), info = h('div', { style: 'min-width:0' },
+        h('div', { style: 'font-weight:600' }, titulo(c)),
+        h('div', { class: 'small muted' }, [c.versao, c.ano, c.preco ? fmtR(c.preco) : 'sem preço'].filter(Boolean).join(' · ')),
+        h('div', { class: 'chips' }, em.length ? em.map(cb => h('span', { class: 'chip' }, 'No ' + nomeCombo(cb))) : h('span', { class: 'chip warn' }, 'Fora de combo'),
+          (c.status || 'disponivel') === 'reservado' ? h('span', { class: 'chip' }, 'Reservado') : null));
+      if (em.length) return h('button', { class: 'pick sem-marcar', type: 'button', style: 'cursor:pointer;text-align:left;width:100%', onclick: () => go('comboDet', { comboId: em[0]._id }) }, thumbFor(c), info, h('span', { class: 'small muted' }, 'Ver combo ›'));
+      const cx = h('input', { type: 'checkbox', checked: marcados.has(c._id) ? true : null, 'aria-label': 'Marcar ' + titulo(c), onchange: e => { e.target.checked ? marcados.add(c._id) : marcados.delete(c._id); render(); } });
+      return h('label', { class: 'pick' + (marcados.has(c._id) ? ' on' : ''), style: 'cursor:pointer' }, cx, thumbFor(c), info,
+        h('button', { class: 'btn ghost small', type: 'button', onclick: e => { e.preventDefault(); go('carro', { carId: c._id, tab: null }); } }, 'Abrir'));
+    })),
+    soltos.length ? h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', type: 'button', disabled: n ? null : true, onclick: () => abrirFormCombo(null, ids()) }, n ? `Juntar ${n} em um combo novo` : 'Marque os carros para juntar'),
+      abertos.length ? h('button', { class: 'btn', type: 'button', disabled: n ? null : true, onclick: () => porEmComboExistente(ids(), abertos) }, 'Pôr num combo que já existe') : null) : null);
+}
+// Janela: escolher o combo aberto que recebe os carros marcados
+function porEmComboExistente(ids, abertos) {
+  const close = () => ov.remove();
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(); } },
+    h('div', { class: 'dialog stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Escolher o combo', style: 'max-height:calc(100dvh - 32px);overflow:auto' },
+      h('h2', null, ids.length === 1 ? 'Pôr o carro em qual combo?' : `Pôr os ${ids.length} carros em qual combo?`),
+      h('div', { class: 'stack', style: 'gap:6px' }, abertos.map(cb => h('button', { class: 'btn', type: 'button', style: 'justify-content:space-between;text-align:left', onclick: async e => {
+        e.currentTarget.disabled = true;
+        try { for (const id of ids) await adicionarAoCombo(cb._id, id); S.soltosMarcados = new Set(); close(); toast(ids.length === 1 ? 'Carro colocado no combo' : 'Carros colocados no combo'); go('comboDet', { comboId: cb._id }); }
+        catch (er) { toast(dbErro(er)); e.currentTarget.disabled = false; }
+      } }, h('span', null, nomeCombo(cb)), h('span', { class: 'small muted' }, (n => `${n} ${n === 1 ? 'carro' : 'carros'}`)(carrosNoTexto(cb).length) + (parseNum(cb.valor) ? ' · ' + fmtR(cb.valor) : ''))))),
+      h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancelar'))));
+  document.body.append(ov);
 }
 
 // ---------- Tela: página do combo ----------
@@ -204,7 +243,7 @@ async function regenCombo(cb, btn) {
 }
 // Janela para escolher carros do estoque de repasse (inclusive os "só vende junto" que estão fora de combo)
 function escolherDoEstoque(cb) {
-  const pool = [...S.cars.values()].filter(c => disponivel(c) && (c.estoque || 'repasse') === 'repasse' && !(cb.ids || []).includes(c._id) && !(c.soCombo && combosDoCarro(c._id).length))
+  const pool = [...S.cars.values()].filter(c => noEstoqueCombo(c) && (c.estoque || 'repasse') === 'repasse' && !(cb.ids || []).includes(c._id) && !(c.soCombo && combosDoCarro(c._id).length))
     .sort((a, b) => String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')));
   const marcados = new Set();
   const close = () => ov.remove();
@@ -229,7 +268,7 @@ function escolherDoEstoque(cb) {
 }
 // Venda do combo: valor e comissão divididos entre os carros na proporção do preço pedido de cada um
 async function venderCombo(cb) {
-  const cars = carrosNoTexto(cb).filter(disponivel);
+  const cars = carrosNoTexto(cb).filter(noEstoqueCombo);
   if (!cars.length) { toast('Os carros deste combo não estão mais disponíveis'); return; }
   const comCombinada = cars.filter(c => parseNum(c.comissao) != null);
   const venda = await vendaBox(null, { combo: nomeCombo(cb), valor: parseNum(cb.valor), comissao: comCombinada.length ? comCombinada.reduce((a, c) => a + parseNum(c.comissao), 0) : null });
@@ -256,8 +295,8 @@ async function venderCombo(cb) {
 }
 
 // ---------- Tela: cadastro do combo (título e valor) ----------
-function abrirFormCombo(cb) {
-  S.comboDraft = { id: cb ? cb._id : null, titulo: cb ? (cb.titulo || '') : '', valor: cb && parseNum(cb.valor) ? fmtN(cb.valor) : '', busy: false };
+function abrirFormCombo(cb, ids) {
+  S.comboDraft = { id: cb ? cb._id : null, titulo: cb ? (cb.titulo || '') : '', valor: cb && parseNum(cb.valor) ? fmtN(cb.valor) : '', ids: cb ? null : (ids || []), busy: false };
   go('comboForm');
 }
 function vComboForm() {
@@ -279,16 +318,19 @@ function vComboForm() {
         await salvarComboDoc(F.id, patch);
         S.comboDraft = null; toast('Combo salvo'); history.back();
       } else {
+        const juntos = (F.ids || []).filter(x => S.cars.has(x));
         const id = await salvarComboDoc(null, { titulo: String(F.titulo).trim(), valor, ids: [], status: 'aberto' });
-        S.comboDraft = null; toast('Combo criado. Agora cadastre o 1º carro.');
+        for (const x of juntos) await adicionarAoCombo(id, x);
+        S.comboDraft = null; S.soltosMarcados = new Set();
         go('comboDet', { comboId: id }, { replace: true });
-        S.novoTipo = 'carro'; novoCarro({ soCombo: true, returnTo: { combo: id } });
+        if (juntos.length) toast('Combo criado com os carros escolhidos');
+        else { toast('Combo criado. Agora cadastre o 1º carro.'); S.novoTipo = 'carro'; novoCarro({ soCombo: true, returnTo: { combo: id } }); }
       }
     } catch (e) { F.busy = false; toast(dbErro(e)); render(); }
   };
   return h('div', { class: 'stack' },
     h('div', null, h('h1', null, F.id ? 'Editar combo' : 'Cadastrar combo'),
-      h('div', { class: 'muted small' }, F.id ? 'Título e valor do combo. Os carros se editam na página do combo.' : 'Primeiro o título e o valor. Depois você cadastra os carros, um por um, com o mesmo cadastro do repasse, e usa "+ Adicionar mais um carro" para os próximos.')),
+      h('div', { class: 'muted small' }, F.id ? 'Título e valor do combo. Os carros se editam na página do combo.' : (F.ids || []).length ? 'Título e valor do combo. Os carros marcados já entram nele; depois dá para pôr mais na página do combo.' : 'Primeiro o título e o valor. Depois você cadastra os carros, um por um, com o mesmo cadastro do repasse, e usa "+ Adicionar mais um carro" para os próximos.')),
     h('form', { class: 'card stack', onsubmit: e => { e.preventDefault(); salvar(); } },
       h('div', { class: 'grid2' },
         h('div', { class: 'field' }, h('label', { for: 'cf-titulo' }, 'Título do combo'),
@@ -297,9 +339,11 @@ function vComboForm() {
         h('div', { class: 'field' }, h('label', { for: 'cf-valor' }, 'Valor do combo (R$)'),
           h('input', { id: 'cf-valor', type: 'text', inputmode: 'numeric', value: F.valor, placeholder: '83.500', oninput: e => { F.valor = e.target.value; }, onblur: e => { const v = parseNum(e.target.value); if (v != null) { F.valor = fmtN(v); e.target.value = F.valor; } } }),
           h('div', { class: 'muted small' }, 'Pode deixar para depois, mas o texto só pode ser copiado com o valor.'))),
+      (F.ids || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('div', { class: 'small muted' }, `Carros que entram no combo (${F.ids.length}):`),
+        F.ids.map(x => S.cars.get(x)).filter(Boolean).map(c => h('div', { class: 'pick sem-marcar' }, thumbFor(c), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:600' }, titulo(c)), h('div', { class: 'small muted' }, [c.versao, c.ano, c.preco ? fmtR(c.preco) : 'sem preço'].filter(Boolean).join(' · '))), h('span')))) : null,
       h('div', { class: 'actions end' },
         h('button', { type: 'button', class: 'btn', onclick: () => { S.comboDraft = null; history.back(); } }, 'Cancelar'),
-        h('button', { type: 'submit', class: 'btn primary', disabled: F.busy ? true : null }, F.busy ? 'Salvando...' : F.id ? 'Salvar combo' : 'Salvar e cadastrar o 1º carro'))));
+        h('button', { type: 'submit', class: 'btn primary', disabled: F.busy ? true : null }, F.busy ? 'Salvando...' : F.id ? 'Salvar combo' : (F.ids || []).length ? 'Criar o combo' : 'Salvar e cadastrar o 1º carro'))));
 }
 
 // Registro das telas
