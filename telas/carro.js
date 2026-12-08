@@ -194,7 +194,14 @@ function vCarro() {
     })) : h('div', { class: 'small muted' }, 'Sem registros ainda. Mudanças de preço, situação e textos aparecem aqui.'),
     eventos.length > 6 ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { S.histAll = !showAll; render(); } }, showAll ? 'Ver menos' : `Ver tudo (${eventos.length})`)) : null);
   return h('div', { class: 'stack' },
-    h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('estoque') }, '← Estoque'),
+    (() => {
+      // carro de combo: volta para o combo (o carro "só vende junto" não aparece no Repasse)
+      const cbs = typeof combosDoCarro === 'function' ? combosDoCarro(c._id) : [];
+      if (cbs.length) return h('div', { class: 'stack', style: 'gap:6px' },
+        h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('comboDet', { comboId: cbs[0]._id }) }, '← ' + nomeCombo(cbs[0])),
+        h('div', { class: 'notice info small' }, 'Este carro faz parte do ' + cbs.map(nomeCombo).join(' e do ') + '. O que você muda aqui (preço, texto, fotos) entra no texto do combo.'));
+      return h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go(c.soCombo ? 'combo' : 'estoque') }, c.soCombo ? '← Combos' : '← Estoque');
+    })(),
     h('div', { class: 'split' },
       h('div', { class: 'stack' },
         h('div', { class: 'hero-wrap' },

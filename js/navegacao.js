@@ -8,12 +8,13 @@ function navKey() {
     const c = S.view === 'carro' ? S.cars.get(S.carId) : (S.view === 'estoque' ? null : S.draft && S.draft.data);
     return (c ? c.estoque : S.estoque) === 'loja' ? 'loja' : 'repasse';
   }
+  if (S.view === 'comboDet' || S.view === 'comboForm') return 'combo';
   return S.view === 'proprietario' ? 'proprietarios' : S.view;
 }
 // Histórico do navegador: cada tela vira uma entrada, então a seta "voltar" volta para a tela anterior
 // em vez de sair do site. opts.replace troca a entrada atual (ex.: depois de salvar um formulário).
-const navState = () => ({ carru: 1, view: S.view, carId: S.carId || null, estoque: S.estoque, tab: S.tab || null, donoId: S.donoId || null });
-const mesmaTela = (a, b) => !!a && !!b && a.view === b.view && a.carId === b.carId && a.estoque === b.estoque && (a.donoId || null) === (b.donoId || null);
+const navState = () => ({ carru: 1, view: S.view, carId: S.carId || null, estoque: S.estoque, tab: S.tab || null, donoId: S.donoId || null, comboId: S.comboId || null });
+const mesmaTela = (a, b) => !!a && !!b && a.view === b.view && a.carId === b.carId && a.estoque === b.estoque && (a.donoId || null) === (b.donoId || null) && (a.comboId || null) === (b.comboId || null);
 function go(view, extra, opts) {
   S.view = view;
   Object.assign(S, extra || {});
@@ -63,8 +64,9 @@ window.addEventListener('popstate', e => {
   const st = e.state;
   if (!st || !st.carru) { go('estoque', null, { replace: true }); return; }
   // Formulário já salvo ou cancelado: não dá para reabrir pelo histórico.
+  if (st.view === 'comboForm' && !S.comboDraft) { go(st.comboId ? 'comboDet' : 'combo', { comboId: st.comboId }, { replace: true }); return; }
   if ((st.view === 'novo' || st.view === 'editar') && !S.draft) { go(st.carId ? 'carro' : 'estoque', { carId: st.carId, estoque: st.estoque }, { replace: true }); return; }
-  go(st.view, { carId: st.carId, estoque: st.estoque, tab: st.tab, donoId: st.donoId || S.donoId }, { fromHistory: true });
+  go(st.view, { carId: st.carId, estoque: st.estoque, tab: st.tab, donoId: st.donoId || S.donoId, comboId: st.comboId || S.comboId }, { fromHistory: true });
 });
 
 function render() {

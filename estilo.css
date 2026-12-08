@@ -284,6 +284,9 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .pick { transition: border-color .15s, background .15s; user-select: none }
 .pick:hover { border-color: var(--accent) }
 .pick.on { border-color: var(--accent); background: var(--brand-soft) }   /* item selecionado */
+/* Carro na página do combo (sem caixinha de marcar) */
+.pick.sem-marcar { grid-template-columns: 56px minmax(0, 1fr) auto }
+.pick.sem-marcar .mv { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 124px }
 input[type=checkbox] { accent-color: var(--accent) }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start }
 @media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr) } .split > .card[style*="sticky"] { position: static !important } }

@@ -36,21 +36,23 @@ function cardCarro(c) {
         h('div', { class: 'price' }, c.preco ? fmtR(c.preco) : 'Sem preço'),
         RG.nomeProprietario(donoDoCarro(c)) ? h('div', { class: 'sub' }, 'Proprietário: ' + RG.nomeProprietario(donoDoCarro(c))) : null,
         h('div', { class: 'chips' }, chipsFor(c)))),
-    c.soCombo ? h('button', { class: 'btn quick', onclick: () => { S.combo.picked.add(c._id); go('combo'); } }, 'Usar em um combo') :
+    c.soCombo ? h('button', { class: 'btn quick', onclick: () => go('combo') }, 'Ver combos') :
     tp ? h('button', { class: 'btn primary quick', onclick: () => { copyText(tp.txt, tp.label); registrarCopia(c); } }, c.estoque === 'loja' ? 'Copiar catálogo' : 'Copiar anúncio')
        : h('button', { class: 'btn quick', onclick: () => go('carro', { carId: c._id, tab: null, autoCatalogo: true }) }, 'Escrever catálogo com IA'));
 }
 function vEstoque() {
   const q = S.busca.trim().toLowerCase();
-  let list = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque);
+  // Carros "só vende junto" ficam só na aba Combos
+  const doEstoque = c => ativo(c) && (c.estoque || 'repasse') === S.estoque && !c.soCombo;
+  let list = [...S.cars.values()].filter(doEstoque);
   const tipoF = S.filtroTipo || 'todos';
-  const temMotos = tipoF !== 'todos' || [...S.cars.values()].some(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && ehMoto(c));
+  const temMotos = tipoF !== 'todos' || [...S.cars.values()].some(c => doEstoque(c) && ehMoto(c));
   if (tipoF !== 'todos') list = list.filter(c => nomeTipo(c) === tipoF);
   if (S.filtroStatus === 'ativos') list = list.filter(c => (c.status || 'disponivel') !== 'vendido');
   else if (S.filtroStatus !== 'todos') list = list.filter(c => (c.status || 'disponivel') === S.filtroStatus);
   if (q) list = list.filter(c => [c.marca, c.modelo, c.versao, c.ano, c.cor, c.cidade].join(' ').toLowerCase().includes(q) || (c.placa && RG.normalizarPlaca(q).length >= 3 && c.placa.includes(RG.normalizarPlaca(q))) || (RG.nomeProprietario(donoDoCarro(c)) && RG.proprietarioCombina(donoDoCarro(c), q)) || (RG.nomeProprietario(compradorDoCarro(c)) && RG.proprietarioCombina(compradorDoCarro(c), q)));
   list.sort((a, b) => String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')));
-  const disp = [...S.cars.values()].filter(c => ativo(c) && (c.estoque || 'repasse') === S.estoque && disponivel(c));
+  const disp = [...S.cars.values()].filter(c => doEstoque(c) && disponivel(c));
   const nMotos = disp.filter(ehMoto).length, nCarros = disp.length - nMotos;
   const resumoQtd = [nCarros ? `${nCarros} ${nCarros === 1 ? 'carro' : 'carros'}` : '', nMotos ? `${nMotos} ${nMotos === 1 ? 'moto' : 'motos'}` : ''].filter(Boolean).join(' e ') || 'nenhum veículo';
 

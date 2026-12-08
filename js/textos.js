@@ -51,21 +51,22 @@ function textoLista(cars) {
   p.push(`*${S.cfg.listaFecho}*`);
   return p.join('\n');
 }
+// Bloco de um carro dentro do combo: o mesmo modelo do anúncio do repasse (ou o anúncio editado à mão),
+// sem o aviso final e sem a etiqueta (REDUZIU), numerado ("*1) FIAT ARGO*")
+function blocoCombo(c, n) {
+  const aviso = `_${S.cfg.aviso}_`.trim();
+  const ls = textoGrupo(c).split('\n').filter(l => l.trim() !== aviso);
+  while (ls.length && (!ls[0].trim() || /^\*?REDUZIU\*?$/i.test(ls[0].trim()))) ls.shift();
+  while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
+  if (ls.length && ls[0].startsWith('*')) ls[0] = `*${n}) ` + ls[0].slice(1); else ls.unshift(`*${n})*`);
+  return ls.join('\n').replace(/ \*\(REDUZIU\)\*/g, '');
+}
 function textoCombo(cars, tituloCombo, valor) {
   const p = [`*COMBO ESPECIAL ${up(tituloCombo || '').trim()}. OPORTUNIDADE!*`.replace(' .', '.'), ''];
-  cars.forEach((c, i) => {
-    p.push(`*${i + 1}) ${up([titulo(c), c.versao].filter(Boolean).join(' '))}*`);
-    p.push([c.ano, c.cambio ? c.cambio.toLowerCase() : ''].filter(Boolean).join(', '));
-    if (c.km != null && c.km !== '') p.push(fmtN(c.km) + 'km');
-    if (c.fipe) p.push(`Fipe: ${fmtN(c.fipe)}`);
-    if (c.vendeLojaPor) p.push(`Vende na loja por ${fmtN(c.vendeLojaPor)}`);
-    const r = (c.textos && c.textos.resumoCurto) || '';
-    if (r) p.push(r);
-    p.push('');
-  });
+  cars.forEach((c, i) => { p.push(blocoCombo(c, i + 1)); p.push(''); });
   if (S.cfg.comboFecho) { p.push(S.cfg.comboFecho); p.push(''); }
   const v = parseNum(valor);
-  if (v) { p.push(`Valor do combo: ${fmtN(v)}`); p.push(''); }
+  if (v) { p.push(`*VALOR DO COMBO:* ${fmtR(v)}`); p.push(''); }
   p.push(`_${S.cfg.aviso}_`);
-  return p.join('\n');
+  return p.join('\n').replace(/\n{3,}/g, '\n\n');
 }

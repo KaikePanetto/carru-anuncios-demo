@@ -196,9 +196,8 @@ function vendaBox(c, opts = {}) {
 // Anúncio do grupo editado à mão: quando um dado muda no cadastro, troca o valor antigo pelo novo dentro do texto.
 // Devolve os textos atualizados (ou null se não havia texto manual). O preço guardado só avança se o preço foi achado
 // no texto; senão o aviso "o preço mudou" continua aparecendo na tela do carro.
-function atualizarAnuncioManual(antes, depois) {
-  const T = depois.textos || {};
-  if (!String(T.grupoManual || '').trim()) return null;
+// Pares [valor antigo, valor novo] do que mudou no cadastro (usados no anúncio e no texto do combo editados à mão)
+function paresValoresCarro(antes, depois) {
   const pares = [];
   const dinheiro = (a, b) => { a = parseNum(a); b = parseNum(b); if (a == null || b == null) return; pares.push([fmtR(a), fmtR(b)], [fmtN(a), fmtN(b)]); };
   dinheiro(antes.preco, depois.preco); dinheiro(antes.fipe, depois.fipe);
@@ -208,7 +207,12 @@ function atualizarAnuncioManual(antes, depois) {
     const a = String(antes[k] || '').trim(), b = String(depois[k] || '').trim();
     if (a && b && a !== b) pares.push([a, b], [up(a), up(b)]);
   }
-  const r = RG.trocarValores(T.grupoManual, pares);
+  return pares;
+}
+function atualizarAnuncioManual(antes, depois) {
+  const T = depois.textos || {};
+  if (!String(T.grupoManual || '').trim()) return null;
+  const r = RG.trocarValores(T.grupoManual, paresValoresCarro(antes, depois));
   if (!r.trocados.length) return null;
   const precoAchado = parseNum(antes.preco) != null && r.trocados.some(x => x === fmtR(parseNum(antes.preco)) || x === fmtN(parseNum(antes.preco)));
   return Object.assign({}, T, { grupoManual: r.texto }, precoAchado ? { grupoManualPreco: parseNum(depois.preco) } : {});

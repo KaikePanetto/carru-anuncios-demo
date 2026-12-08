@@ -125,7 +125,7 @@ function blankCar() {
 }
 function novoCarro(opts = {}) {
   const data = blankCar();
-  if (opts.soCombo) { data.estoque = 'repasse'; data.soCombo = true; }
+  if (opts.soCombo) { data.estoque = 'repasse'; data.soCombo = true; data.tipo = 'carro'; }
   S.draft = { id: null, data, aiFields: new Set(), novasFotos: [], busy: false, msg: null, returnTo: opts.returnTo || null };
   go('novo');
 }
@@ -368,7 +368,8 @@ function vForm() {
       const back = D.returnTo;
       S.draft = null; toast(textoPronto ? 'Carro salvo com o texto do catálogo que você mandou' : auto ? 'Carro salvo. Escrevendo o texto do catálogo...' : 'Carro salvo');
       // Volta para a tela de onde o formulário foi aberto, sem deixar o formulário no histórico.
-      if (back === 'combo' && c.estoque === 'repasse') { S.combo.picked.add(id); history.back(); }
+      if (D.id && D.original && typeof atualizarCombosManuais === 'function') atualizarCombosManuais(id, paresValoresCarro(D.original, c));
+      if (back && back.combo && !D.id) { try { await adicionarAoCombo(back.combo, id); } catch (er) { toast(dbErro(er)); } history.back(); }
       else if (D.id) { S.tab = null; history.back(); }
       else go('carro', { carId: id, tab: null, autoCatalogo: auto }, { replace: true });
     } catch (e) { D.busy = false; D.msg = { t: 'bad', m: dbErro(e) }; render(); }
@@ -381,15 +382,18 @@ function vForm() {
   };
 
   const par = c.textos || (c.textos = {});
+  // Aberto pelo combo: o carro é de repasse e só vende junto (sem escolher o estoque)
+  const doCombo = !D.id && D.returnTo && D.returnTo.combo ? (S.combos.get(D.returnTo.combo) || { titulo: '' }) : null;
   return h('div', { class: 'stack' },
-    h('h1', null, D.id ? (moto ? 'Editar moto' : 'Editar carro') : `${moto ? 'Nova moto' : 'Novo carro'} ${isLoja ? 'da loja' : 'de repasse'}`),
+    h('h1', null, D.id ? (moto ? 'Editar moto' : 'Editar carro') : doCombo ? `${moto ? 'Nova moto' : 'Novo carro'} do ${nomeCombo(doCombo)}` : `${moto ? 'Nova moto' : 'Novo carro'} ${isLoja ? 'da loja' : 'de repasse'}`),
+    doCombo ? h('div', { class: 'notice info small' }, 'Mesmo cadastro do repasse. Ao salvar, o carro entra no combo e você volta para a página do combo, onde pode adicionar mais um carro.') : null,
     h('section', { class: 'stack' },
       h('h3', null, 'Tipo de veículo:'),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Carro ou moto' },
         h('button', { type: 'button', 'aria-pressed': String(!moto), onclick: () => { c.tipo = 'carro'; S.novoTipo = 'carro'; go(S.view); } }, 'Carro'),
         h('button', { type: 'button', 'aria-pressed': String(moto), onclick: () => { c.tipo = 'moto'; S.novoTipo = 'moto'; go(S.view); } }, 'Moto')),
-      h('h3', null, moto ? 'Esta moto é para:' : 'Este carro é para:'),
-      h('div', { class: 'pick-type', role: 'group', 'aria-label': 'Estoque do veículo' },
+      doCombo ? null : h('h3', null, moto ? 'Esta moto é para:' : 'Este carro é para:'),
+      doCombo ? null : h('div', { class: 'pick-type', role: 'group', 'aria-label': 'Estoque do veículo' },
         h('button', { type: 'button', 'aria-pressed': String(!isLoja), onclick: () => { c.estoque = 'repasse'; go(S.view); } },
           h('b', null, 'Repasse'), h('span', { class: 'small muted' }, 'Venda para lojistas. Gera o anúncio do grupo, entra na lista e no combo.')),
         h('button', { type: 'button', 'aria-pressed': String(isLoja), onclick: () => { c.estoque = 'loja'; go(S.view); } },

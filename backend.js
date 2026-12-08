@@ -5,7 +5,7 @@
 */
 (function () {
   'use strict';
-  const CHAVE = 'carru-demo-v2';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
+  const CHAVE = 'carru-demo-v3';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
   const dia = 864e5, agora = Date.now();
   const iso = d => new Date(agora - d * dia).toISOString();
 
@@ -29,6 +29,11 @@
     carro({ marca: 'Volkswagen', modelo: 'Taos', versao: 'Highline 1.4 250 TSI', ano: '2024', km: 28000, cor: 'Branco', cambio: 'Automático', combustivel: 'Flex', cidade: 'Serra', estoque: 'loja', fipe: 179000, preco: 172900, custo: 162000, status: 'disponivel', criadoEm: iso(7), pontosFortes: ['Único dono', 'Teto solar panorâmico', 'Pneus novos'] });
     carro({ marca: 'Volkswagen', modelo: 'Nivus', versao: 'Comfortline 200 TSI', ano: '2021', km: 44500, cor: 'Azul', cambio: 'Automático', combustivel: 'Flex', cidade: 'Serra', estoque: 'loja', fipe: 95500, preco: 91990, promoDe: 94990, custo: 85000, status: 'disponivel', criadoEm: iso(21), pontosFortes: ['4 pneus novos', 'Menor km do estado'] });
     carro({ marca: 'Fiat', modelo: 'Argo', versao: 'Drive 1.0', ano: '2021', km: 30000, cor: 'Branco', cambio: 'Mecânico', combustivel: 'Flex', cidade: 'Serra', estoque: 'loja', fipe: 74000, preco: 69900, custo: 64000, status: 'disponivel', criadoEm: iso(15), pontosFortes: ['Único dono', 'Revisões na concessionária'] });
+    // Combo de exemplo: dois carros que só vendem junto (aparecem só na aba Combos)
+    carro({ marca: 'Ford', modelo: 'Fiesta', versao: 'SE 1.0', ano: '2014', km: 90000, cor: 'Prata', cambio: 'Mecânico', combustivel: 'Flex', cidade: 'Serra', estoque: 'repasse', soCombo: true, fipe: 32000, preco: 28000, status: 'disponivel', estadoGeral: 'bom', criadoEm: iso(5), textos: { paragrafo: 'Carro pronto, sem detalhe para fazer. Pneus bons.' } });
+    const fiesta = 'demo' + n;
+    carro({ marca: 'Fiat', modelo: 'Palio Weekend', versao: 'Trekking 1.8', ano: '2009', km: 140000, cor: 'Preto', cambio: 'Mecânico', combustivel: 'Flex', cidade: 'Serra', estoque: 'repasse', soCombo: true, fipe: 24000, preco: 21000, status: 'disponivel', estadoGeral: 'regular', criadoEm: iso(5), textos: { paragrafo: 'Mecânica boa, alguns detalhes de lataria. Documento em dia.' } });
+    docs['combos/demo-combo1'] = { titulo: 'CARROS BARATOS', valor: 46000, ids: [fiesta, 'demo' + n], status: 'aberto', criadoEm: iso(5), atualizadoEm: iso(5) };
     // Vendidos nos últimos meses (alimentam os relatórios)
     const vendidos = [
       ['Honda', 'Civic', 'EXL 2.0', '2018', 'repasse', 98000, 85000, 79000, 83000, 40, 8],
