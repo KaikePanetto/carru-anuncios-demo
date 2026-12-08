@@ -368,7 +368,7 @@ function vForm() {
       const back = D.returnTo;
       S.draft = null; toast(textoPronto ? 'Carro salvo com o texto do catálogo que você mandou' : auto ? 'Carro salvo. Escrevendo o texto do catálogo...' : 'Carro salvo');
       // Volta para a tela de onde o formulário foi aberto, sem deixar o formulário no histórico.
-      if (D.id && D.original && typeof atualizarCombosManuais === 'function') atualizarCombosManuais(id, paresValoresCarro(D.original, c));
+      if (D.id && D.original && typeof atualizarCombosManuais === 'function') atualizarCombosManuais(id, paresValoresCarro(D.original, c), D.original.preco, c.preco);
       if (back && back.combo && !D.id) { try { await adicionarAoCombo(back.combo, id); } catch (er) { toast(dbErro(er)); } history.back(); }
       else if (D.id) { S.tab = null; history.back(); }
       else go('carro', { carId: id, tab: null, autoCatalogo: auto }, { replace: true });

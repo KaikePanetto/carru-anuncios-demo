@@ -68,8 +68,9 @@ function textoCombo(cars, tituloCombo, valor) {
   const p = [`*COMBO ESPECIAL ${up(tituloCombo || '').trim()}. OPORTUNIDADE!*`.replace(' .', '.'), ''];
   cars.forEach((c, i) => { p.push(blocoCombo(c, i + 1)); p.push(''); });
   if (S.cfg.comboFecho) { p.push(S.cfg.comboFecho); p.push(''); }
-  const v = parseNum(valor);
-  if (v) { p.push(`*VALOR DO COMBO:* ${fmtR(v)}`); p.push(''); }
+  // Sem valor informado, o combo vale a soma dos preços; com valor menor (promocional), "de soma por apenas valor"
+  const soma = cars.reduce((a, c) => a + (parseNum(c.preco) || 0), 0), v = parseNum(valor) || soma;
+  if (v) { p.push(`*VALOR DO COMBO:* ` + (soma && v < soma ? `de ${fmtR(soma)} por apenas ${fmtR(v)}` : fmtR(v))); p.push(''); }
   p.push(`_${S.cfg.aviso}_`);
   return p.join('\n').replace(/\n{3,}/g, '\n\n');
 }

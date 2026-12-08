@@ -11,6 +11,9 @@ const carrosNoTexto = cb => carrosDoCombo(cb).filter(c => ativo(c) && (cb.status
 const temTextoManual = cb => !!String((cb && cb.textoManual) || '').trim();
 const textoDoCombo = cb => temTextoManual(cb) ? String(cb.textoManual) : textoCombo(carrosNoTexto(cb), cb.titulo, cb.valor);
 const combosDoCarro = id => [...S.combos.values()].filter(cb => cb.status !== 'vendido' && (cb.ids || []).includes(id));
+// Valor do combo: o promocional informado (cb.valor) ou, em branco, a soma dos preços dos carros
+const somaDoCombo = cb => carrosNoTexto(cb).reduce((a, c) => a + (parseNum(c.preco) || 0), 0);
+const valorDoCombo = cb => parseNum(cb && cb.valor) || somaDoCombo(cb);
 const nomeCombo = cb => 'Combo ' + (String((cb && cb.titulo) || '').trim() || 'sem título');
 async function salvarComboDoc(id, patch) {
   const data = JSON.parse(JSON.stringify(Object.assign({}, patch, { atualizadoEm: nowISO() })));
@@ -29,11 +32,19 @@ async function adicionarAoCombo(comboId, carId) {
   if (c) { try { await atualizar(carId, { historico: comHistorico(c, `Incluído no ${nomeCombo(cb)}`) }); } catch {} }
 }
 // Carro mudou no cadastro: os combos com texto editado à mão que têm este carro levam junto os valores novos
-async function atualizarCombosManuais(carId, pares) {
+async function atualizarCombosManuais(carId, pares, precoAntes, precoDepois) {
   for (const cb of combosDoCarro(carId)) {
     if (!temTextoManual(cb)) continue;
-    const r = RG.trocarValores(cb.textoManual, pares);
-    if (r.trocados.length) { try { await salvarComboDoc(cb._id, { textoManual: r.texto }); } catch {} }
+    const todos = pares.slice(), patch = {};
+    // a soma dos preços (valor do combo sem promoção, ou o "de" da promoção) também muda
+    const pa = parseNum(precoAntes) || 0, pd = parseNum(precoDepois) || 0;
+    if (pa !== pd) {
+      const somaNova = carrosNoTexto(cb).reduce((a, c) => a + (c._id === carId ? pd : (parseNum(c.preco) || 0)), 0), somaAntiga = somaNova - pd + pa;
+      if (somaAntiga && somaNova) todos.push([fmtR(somaAntiga), fmtR(somaNova)], [fmtN(somaAntiga), fmtN(somaNova)]);
+      if (!parseNum(cb.valor)) patch.textoManualValor = somaNova;
+    }
+    const r = RG.trocarValores(cb.textoManual, todos);
+    if (r.trocados.length) { try { await salvarComboDoc(cb._id, Object.assign(patch, { textoManual: r.texto })); } catch {} }
   }
 }
 
@@ -47,14 +58,15 @@ function cardCombo(cb) {
       h('div', { style: 'min-width:0' },
         h('div', { class: 'name' }, nomeCombo(cb)),
         h('div', { class: 'sub' }, cars.length ? cars.map(titulo).join(' · ') : 'Nenhum carro ainda'),
-        h('div', { class: 'price' }, parseNum(cb.valor) ? fmtR(cb.valor) : 'Sem valor'),
+        h('div', { class: 'price' }, valorDoCombo(cb) ? fmtR(valorDoCombo(cb)) : 'Sem valor'),
         h('div', { class: 'chips' },
           h('span', { class: 'chip' }, `${cars.length} ${cars.length === 1 ? 'carro' : 'carros'}`),
           vendido ? h('span', { class: 'chip bad' }, 'Vendido') : null,
+          parseNum(cb.valor) && parseNum(cb.valor) < somaDoCombo(cb) ? h('span', { class: 'chip good' }, 'Promoção') : null,
           temTextoManual(cb) ? h('span', { class: 'chip' }, 'Texto editado') : null))),
-    cars.length && parseNum(cb.valor)
+    cars.length
       ? h('button', { class: 'btn primary quick', onclick: () => copyText(textoDoCombo(cb), 'Combo') }, 'Copiar combo')
-      : h('button', { class: 'btn quick', onclick: () => go('comboDet', { comboId: cb._id }) }, cars.length ? 'Informar o valor' : '+ Adicionar carros'));
+      : h('button', { class: 'btn quick', onclick: () => go('comboDet', { comboId: cb._id }) }, '+ Adicionar carros'));
 }
 function vCombos() {
   const filtro = S.filtroCombo || 'abertos';
@@ -118,7 +130,7 @@ function porEmComboExistente(ids, abertos) {
         e.currentTarget.disabled = true;
         try { for (const id of ids) await adicionarAoCombo(cb._id, id); S.soltosMarcados = new Set(); close(); toast(ids.length === 1 ? 'Carro colocado no combo' : 'Carros colocados no combo'); go('comboDet', { comboId: cb._id }); }
         catch (er) { toast(dbErro(er)); e.currentTarget.disabled = false; }
-      } }, h('span', null, nomeCombo(cb)), h('span', { class: 'small muted' }, (n => `${n} ${n === 1 ? 'carro' : 'carros'}`)(carrosNoTexto(cb).length) + (parseNum(cb.valor) ? ' · ' + fmtR(cb.valor) : ''))))),
+      } }, h('span', null, nomeCombo(cb)), h('span', { class: 'small muted' }, (n => `${n} ${n === 1 ? 'carro' : 'carros'}`)(carrosNoTexto(cb).length) + (valorDoCombo(cb) ? ' · ' + fmtR(valorDoCombo(cb)) : ''))))),
       h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancelar'))));
   document.body.append(ov);
 }
@@ -131,7 +143,8 @@ function vComboDet() {
   const todos = carrosDoCombo(cb), noTexto = carrosNoTexto(cb);
   const txt = textoDoCombo(cb), manual = temTextoManual(cb);
   const soma = noTexto.reduce((a, c) => a + (parseNum(c.preco) || 0), 0), somaF = noTexto.reduce((a, c) => a + (parseNum(c.fipe) || 0), 0);
-  const valorMudou = manual && parseNum(cb.textoManualValor) != null && parseNum(cb.textoManualValor) !== parseNum(cb.valor);
+  const valorAtual = valorDoCombo(cb), promo = parseNum(cb.valor) && soma && parseNum(cb.valor) < soma;
+  const valorMudou = manual && parseNum(cb.textoManualValor) != null && parseNum(cb.textoManualValor) !== valorAtual;
   const ids = (cb.ids || []).slice();
   const mover = async (i, d) => { const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; try { await salvarComboDoc(cb._id, { ids }); render(); } catch (e) { toast(dbErro(e)); } };
   const tirar = async c => {
@@ -166,13 +179,13 @@ function vComboDet() {
   const b = h('button', { class: 'btn' }, 'Gerar outra versão');
   b.onclick = () => regenCombo(cb, b);
   if (S.writing === 'combo' + cb._id) { b.disabled = true; b.textContent = S.comboProgresso || 'Escrevendo...'; }
-  const podeCopiar = noTexto.length && parseNum(cb.valor);
+  const podeCopiar = noTexto.length;
   const textoBox = h('div', { class: 'card stack', style: 'position:sticky;top:80px' },
     h('h3', null, 'Texto do combo'),
     h('button', { class: 'btn primary block', disabled: podeCopiar ? null : true, onclick: () => copyText(txt, 'Combo') }, 'Copiar combo'),
-    !noTexto.length ? h('div', { class: 'notice warn' }, 'Adicione os carros do combo.') : !parseNum(cb.valor) ? h('div', { class: 'notice warn' }, 'Informe o valor do combo em "Editar título e valor".') : null,
+    !noTexto.length ? h('div', { class: 'notice warn' }, 'Adicione os carros do combo.') : null,
     manual ? h('div', { class: 'notice ' + (valorMudou ? 'warn' : 'good') + ' small' },
-      h('div', null, valorMudou ? `Texto editado à mão. O valor do combo mudou para ${fmtR(cb.valor)}, mas não achei o valor antigo (${fmtR(cb.textoManualValor)}) no texto: confira.` : 'Texto editado à mão. Quando você muda o valor do combo ou preço, km e outros dados dos carros, o app troca esses valores no texto; carros novos no combo só entram ao voltar ao automático.'),
+      h('div', null, valorMudou ? `Texto editado à mão. O valor do combo mudou para ${fmtR(valorAtual)}, mas não achei o valor antigo (${fmtR(cb.textoManualValor)}) no texto: confira.` : 'Texto editado à mão. Quando você muda o valor do combo ou preço, km e outros dados dos carros, o app troca esses valores no texto; carros novos no combo só entram ao voltar ao automático.'),
       h('div', { class: 'actions', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
         if (!await confirmBox('Voltar ao texto automático?', 'O texto editado à mão é descartado e o combo volta a ser montado com os carros e o valor.', 'Voltar ao automático')) return;
         try { await salvarComboDoc(cb._id, { textoManual: null, textoManualValor: null }); toast('Texto automático de volta'); render(); } catch (er) { toast(dbErro(er)); }
@@ -183,7 +196,7 @@ function vComboDet() {
         v = String(v || '').replace(/\s+$/, '');
         if (v.trim() === txt.trim()) return;
         const auto = !v.trim() || v.trim() === textoCombo(noTexto, cb.titulo, cb.valor).trim();
-        try { await salvarComboDoc(cb._id, auto ? { textoManual: null, textoManualValor: null } : { textoManual: v, textoManualValor: parseNum(cb.valor) }); toast('Texto do combo salvo'); render(); } catch (er) { toast(dbErro(er)); }
+        try { await salvarComboDoc(cb._id, auto ? { textoManual: null, textoManualValor: null } : { textoManual: v, textoManualValor: valorAtual }); toast('Texto do combo salvo'); render(); } catch (er) { toast(dbErro(er)); }
       } }) : null,
     vendido || !noTexto.length ? null : h('div', { class: 'field' }, h('label', { for: 't-ajuste-combo' }, 'Pedir ajuste à IA (opcional)'),
       h('input', { id: 't-ajuste-combo', type: 'text', value: S.ajusteIA || '', placeholder: 'Ex.: mais animado, destacar que estão prontos', oninput: e => { S.ajusteIA = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } } })),
@@ -200,8 +213,8 @@ function vComboDet() {
           h('h1', null, nomeCombo(cb)),
           h('div', { class: 'chips' }, vendido ? h('span', { class: 'chip bad' }, 'Vendido') : null)),
         h('dl', { class: 'kv' },
-          h('dt', null, 'Valor do combo'), h('dd', null, parseNum(cb.valor) ? fmtR(cb.valor) : 'não informado'),
-          noTexto.length ? [h('dt', null, 'Soma dos preços'), h('dd', null, fmtR(soma) + (parseNum(cb.valor) && soma && soma !== parseNum(cb.valor) ? (soma > cb.valor ? ` · combo ${fmtR(soma - cb.valor)} abaixo` : ` · combo ${fmtR(cb.valor - soma)} acima`) : ''))] : null,
+          h('dt', null, 'Valor do combo'), h('dd', null, valorAtual ? fmtR(valorAtual) + (promo ? ` · promoção, ${fmtR(soma - valorAtual)} abaixo da soma` : parseNum(cb.valor) ? (parseNum(cb.valor) > soma && soma ? ` · ${fmtR(cb.valor - soma)} acima da soma` : '') : ' · soma dos preços') : 'sem preço nos carros'),
+          noTexto.length && parseNum(cb.valor) ? [h('dt', null, 'Soma dos preços'), h('dd', null, fmtR(soma))] : null,
           somaF ? [h('dt', null, 'Soma das FIPEs'), h('dd', null, fmtR(somaF))] : null,
           vendido && parseNum(cb.valorVendido) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(cb.valorVendido))] : null,
           vendido && parseNum(cb.comissaoRecebida) != null ? [h('dt', null, 'Comissão recebida'), h('dd', null, fmtR(cb.comissaoRecebida))] : null),
@@ -273,7 +286,7 @@ async function venderCombo(cb) {
   const cars = carrosNoTexto(cb).filter(noEstoqueCombo);
   if (!cars.length) { toast('Os carros deste combo não estão mais disponíveis'); return; }
   const comCombinada = cars.filter(c => parseNum(c.comissao) != null);
-  const venda = await vendaBox(null, { combo: nomeCombo(cb), valor: parseNum(cb.valor), comissao: comCombinada.length ? comCombinada.reduce((a, c) => a + parseNum(c.comissao), 0) : null });
+  const venda = await vendaBox(null, { combo: nomeCombo(cb), valor: valorDoCombo(cb) || null, comissao: comCombinada.length ? comCombinada.reduce((a, c) => a + parseNum(c.comissao), 0) : null });
   if (!venda) return;
   try {
     const totalPedido = cars.reduce((a, c) => a + (parseNum(c.preco) || 0), 0);
@@ -313,9 +326,10 @@ function vComboForm() {
         const cb = S.combos.get(F.id) || {};
         const patch = { titulo: String(F.titulo).trim(), valor };
         // texto editado à mão: leva junto o valor novo
-        if (temTextoManual(cb) && parseNum(cb.valor) != null && valor != null && parseNum(cb.valor) !== valor) {
-          const r = RG.trocarValores(cb.textoManual, [[fmtR(parseNum(cb.valor)), fmtR(valor)], [fmtN(parseNum(cb.valor)), fmtN(valor)]]);
-          if (r.trocados.length) { patch.textoManual = r.texto; patch.textoManualValor = valor; }
+        const antes = valorDoCombo(cb), depois = valor || somaDoCombo(cb);
+        if (temTextoManual(cb) && antes && depois && antes !== depois) {
+          const r = RG.trocarValores(cb.textoManual, [[fmtR(antes), fmtR(depois)], [fmtN(antes), fmtN(depois)]]);
+          if (r.trocados.length) { patch.textoManual = r.texto; patch.textoManualValor = depois; }
         }
         await salvarComboDoc(F.id, patch);
         S.comboDraft = null; toast('Combo salvo'); history.back();
@@ -338,9 +352,9 @@ function vComboForm() {
         h('div', { class: 'field' }, h('label', { for: 'cf-titulo' }, 'Título do combo'),
           h('input', { id: 'cf-titulo', type: 'text', value: F.titulo, placeholder: 'Ex.: CARROS BARATOS', oninput: e => { F.titulo = e.target.value; } }),
           h('div', { class: 'muted small' }, 'Aparece como "COMBO ESPECIAL ' + (up(F.titulo).trim() || 'CARROS BARATOS') + '. OPORTUNIDADE!"')),
-        h('div', { class: 'field' }, h('label', { for: 'cf-valor' }, 'Valor do combo (R$)'),
-          h('input', { id: 'cf-valor', type: 'text', inputmode: 'numeric', value: F.valor, placeholder: '83.500', oninput: e => { F.valor = e.target.value; }, onblur: e => { const v = parseNum(e.target.value); if (v != null) { F.valor = fmtN(v); e.target.value = F.valor; } } }),
-          h('div', { class: 'muted small' }, 'Pode deixar para depois, mas o texto só pode ser copiado com o valor.'))),
+        h('div', { class: 'field' }, h('label', { for: 'cf-valor' }, 'Valor promocional (R$, opcional)'),
+          h('input', { id: 'cf-valor', type: 'text', inputmode: 'numeric', value: F.valor, placeholder: 'Em branco: soma dos preços', oninput: e => { F.valor = e.target.value; }, onblur: e => { const v = parseNum(e.target.value); if (v != null) { F.valor = fmtN(v); e.target.value = F.valor; } } }),
+          h('div', { class: 'muted small' }, 'Em branco, o combo vale a soma dos preços dos carros (e acompanha quando um preço muda). Informe um valor menor para fazer promoção: o texto mostra "de soma por apenas valor".'))),
       (F.ids || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('div', { class: 'small muted' }, `Carros que entram no combo (${F.ids.length}):`),
         F.ids.map(x => S.cars.get(x)).filter(Boolean).map(c => h('div', { class: 'pick sem-marcar' }, thumbFor(c), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:600' }, titulo(c)), h('div', { class: 'small muted' }, [c.versao, c.ano, c.preco ? fmtR(c.preco) : 'sem preço'].filter(Boolean).join(' · '))), h('span')))) : null,
       h('div', { class: 'actions end' },
