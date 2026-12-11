@@ -98,6 +98,15 @@ const ehMoto = c => !!c && c.tipo === 'moto';
 const nomeTipo = c => ehMoto(c) ? 'moto' : 'carro';
 const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || (ehMoto(c) ? 'Moto sem nome' : 'Carro sem nome');
 const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
+// Caixa de texto que cresce com o texto. Para medir, a caixa encolhe por um instante; segurar a altura
+// do bloco em volta nesse instante evita que a página (ou a janela) pule a cada letra digitada.
+function crescerTextarea(ta) {
+  const p = ta.parentNode, y = window.scrollY;
+  if (p && p.style) p.style.minHeight = p.offsetHeight + 'px';
+  ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px';
+  if (p && p.style) p.style.minHeight = '';
+  if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
+}
 const blobUrl = id => (window.CARRU_FOTO_URL ? window.CARRU_FOTO_URL(id) : '/_blob/' + id);
 function toast(msg) {
   const t = h('div', { class: 'toast', role: 'status' }, msg);
@@ -148,7 +157,7 @@ function caixaTexto({ id, texto, mostrar = t => t, label, aoCopiar, aoSalvar, di
     h('div', { class: 'spread' }, h('span', { class: 'muted small' }, 'Toque no texto para copiar.'),
       h('button', { class: 'btn', type: 'button', onclick: () => { S.editando = id; S.editRascunho = texto || ''; render(); } }, 'Editar texto')));
   const ta = h('textarea', { class: 'autogrow', value: S.editRascunho ?? texto ?? '', 'aria-label': 'Editar ' + (label || 'texto') });
-  const ajusta = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
+  const ajusta = () => crescerTextarea(ta);
   ta.addEventListener('input', () => { S.editRascunho = ta.value; ajusta(); });
   requestAnimationFrame(ajusta); setTimeout(ajusta, 0); setTimeout(ajusta, 300);   // depois de entrar na tela (e de as fontes carregarem)
   const sair = () => { S.editando = null; S.editRascunho = null; render(); };

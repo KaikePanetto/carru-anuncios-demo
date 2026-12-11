@@ -39,7 +39,7 @@ function vConfig() {
     (() => {
       const ta = h('textarea', { id: 'c-modelosLoja', class: 'autogrow', value: f.modelosLoja || '', disabled: S.admin ? null : true,
         oninput: e => { f.modelosLoja = e.target.value; ajusta(); } });
-      const ajusta = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
+      const ajusta = () => crescerTextarea(ta);
       requestAnimationFrame(ajusta); setTimeout(ajusta, 0);
       return h('section', { class: 'card stack' }, h('h3', null, 'Modelos de texto da loja (para a IA)'),
         h('div', { class: 'muted small' }, 'A IA escreve o catálogo e o Instagram imitando estes anúncios reais. Cole aqui os textos que vocês gostam, separando um do outro com uma linha só com -----. Use {{PRECO}} e {{FIPE}} no lugar dos valores. Comece um modelo com [MODELO OPORTUNIDADE] para o formato de preço especial.'),
