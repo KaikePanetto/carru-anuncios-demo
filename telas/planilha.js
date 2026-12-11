@@ -11,7 +11,7 @@ returns jsonb language sql stable security definer set search_path = public as $
          and t = (select data->>'token' from public.docs where path = 'config/planilha')
     then jsonb_build_object(
       'movimentos', (select coalesce(jsonb_agg((data - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'usuario' - 'obs') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'movimentos'),
-      'carros', (select coalesce(jsonb_agg((data - 'historico' - 'historicoPreco' - 'textos' - 'fotos' - 'videos' - 'midiaIA' - 'descricao' - 'pontosFortes' - 'problemas' - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'placa' - 'obsInterna') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'carros'))
+      'carros', (select coalesce(jsonb_agg((data - 'historico' - 'historicoPreco' - 'textos' - 'fotos' - 'fotosOriginais' - 'videos' - 'midiaIA' - 'descricao' - 'pontosFortes' - 'problemas' - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'placa' - 'obsInterna') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'carros'))
     else null end
 $$;
 revoke all on function public.planilha_dados(text) from public;

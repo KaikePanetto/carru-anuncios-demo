@@ -201,27 +201,38 @@ function vForm() {
         i === 0 ? h('span', { class: 'cover' }, 'CAPA') : null,
         h('div', { class: 'ops' },
           i > 0 ? h('button', { type: 'button', title: 'Usar como capa', 'aria-label': 'Usar como capa', onclick: () => { c.fotos.splice(i, 1); c.fotos.unshift(id); renderFotos(); } }, 'Capa') : null,
-          h('button', { type: 'button', 'aria-label': 'Remover foto', onclick: () => { c.fotos.splice(i, 1); D.removidas = (D.removidas || []).concat(id); renderFotos(); } }, '✕'))))),
+          h('button', { type: 'button', 'aria-label': 'Remover foto', onclick: () => {
+            c.fotos.splice(i, 1); D.removidas = (D.removidas || []).concat(id);
+            if (c.fotosOriginais && c.fotosOriginais[id]) { D.originaisRemovidos = (D.originaisRemovidos || []).concat(c.fotosOriginais[id]); c.fotosOriginais = Object.assign({}, c.fotosOriginais); delete c.fotosOriginais[id]; }
+            renderFotos(); } }, '✕'))))),
         ids => { c.fotos = ids; renderFotos(); }) : null,
       h('div', { class: 'muted small' }, c.fotos.length > 1 ? 'Arraste as fotos para mudar a ordem (no celular, segure a foto e arraste). A primeira é a capa.' : 'A primeira foto vira a capa do carro no estoque, na lista e no combo.'),
       D.fotoMsg ? h('div', { class: 'notice ' + D.fotoMsg.t }, D.fotoMsg.m) : null);
   };
   async function enviarFotos(files) {
     const livres = MAX_FOTOS - c.fotos.length;
-    const lote = files.filter(f => f.type.startsWith('image/')).slice(0, livres);
+    const lote = files.filter(f => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)).slice(0, livres);
+    let semOriginal = 0, motivoOriginal = '';
     for (let i = 0; i < lote.length; i++) {
       D.fotoMsg = { t: 'info', m: `Enviando foto ${i + 1} de ${lote.length}...` }; renderFotos();
       try {
         const blob = await comprimir(lote[i]);
         const r = await S.assets.upload(blob, { type: 'image/jpeg' });
         c.fotos.push(r.id); D.novasFotos.push(r.id);
+        // Guarda também a foto como saiu do celular (para baixar na qualidade original)
+        if (S.assets.uploadOriginal) {
+          try { const o = await S.assets.uploadOriginal(lote[i]); c.fotosOriginais = Object.assign({}, c.fotosOriginais, { [r.id]: o.id }); (D.novosOriginais = D.novosOriginais || []).push(o.id); }
+          catch (e) { semOriginal++; motivoOriginal = e && e.code; }
+        }
       } catch (e) {
         const code = e && e.code;
         D.fotoMsg = { t: 'bad', m: code === 'quota_or_state' ? 'O espaço de fotos acabou. Apague carros antigos da lixeira.' : code === 'rate_limited' ? 'Muitos envios seguidos. Espere um pouco e tente de novo.' : 'Não consegui enviar uma das fotos. Tente de novo.' };
         renderFotos(); return;
       }
     }
-    D.fotoMsg = files.length > livres ? { t: 'warn', m: `Limite de ${MAX_FOTOS} fotos: ${files.length - livres} ficaram de fora.` } : { t: 'good', m: 'Fotos enviadas. Lembre de salvar o carro.' };
+    D.fotoMsg = files.length > livres ? { t: 'warn', m: `Limite de ${MAX_FOTOS} fotos: ${files.length - livres} ficaram de fora.` }
+      : semOriginal ? { t: 'warn', m: `Fotos enviadas, mas ${semOriginal === lote.length ? 'a qualidade original não foi guardada' : `${semOriginal} sem a qualidade original`}. ` + (motivoOriginal === 'sem_pasta_originais' ? 'Falta criar a pasta de originais: rode de novo o supabase/setup.sql no Supabase.' : motivoOriginal === 'quota_or_state' ? 'O espaço acabou ou a foto passou de 50 MB.' : 'Confira a internet e envie de novo para guardar o original.') }
+      : { t: 'good', m: 'Fotos enviadas (a original fica guardada para baixar). Lembre de salvar o carro.' };
     renderFotos();
   }
   renderFotos();
@@ -374,6 +385,7 @@ function vForm() {
       if (D.id && !vendeuAgora && stDepois === 'vendido' && (c.proprietarioId || null) !== ((D.original || {}).proprietarioId || null)) donoNaVenda(id, c.proprietarioId);
       if (D.removidas && S.assets) for (const fid of D.removidas) S.assets.delete(fid).catch(() => {});
       if (D.videosRemovidos && S.assets && S.assets.deleteVideo) for (const vid of D.videosRemovidos) S.assets.deleteVideo(vid).catch(() => {});
+      if (D.originaisRemovidos && S.assets && S.assets.deleteOriginal) for (const oid of D.originaisRemovidos) S.assets.deleteOriginal(oid).catch(() => {});
       const auto = c.estoque === 'loja' && !(c.textos && c.textos.catalogoDesc) && !!S.sample;
       const back = D.returnTo;
       S.draft = null; toast(textoPronto ? 'Carro salvo com o texto do catálogo que você mandou' : auto ? 'Carro salvo. Escrevendo o texto do catálogo...' : 'Carro salvo');
@@ -387,6 +399,7 @@ function vForm() {
   const cancelar = async () => {
     if (D.novasFotos.length && S.assets) for (const fid of D.novasFotos) S.assets.delete(fid).catch(() => {});
     if (D.novosVideos && D.novosVideos.length && S.assets && S.assets.deleteVideo) for (const vid of D.novosVideos) S.assets.deleteVideo(vid).catch(() => {});
+    if (D.novosOriginais && D.novosOriginais.length && S.assets && S.assets.deleteOriginal) for (const oid of D.novosOriginais) S.assets.deleteOriginal(oid).catch(() => {});
     S.draft = null;
     history.back();   // volta para a tela de onde o formulário foi aberto
   };

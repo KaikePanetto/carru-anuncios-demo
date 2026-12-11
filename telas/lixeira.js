@@ -10,6 +10,7 @@ function vLixeira() {
   const apagarDeVez = async (c) => {
     for (const fid of (c.fotos || [])) { try { await S.assets?.delete(fid); } catch {} }
     for (const vid of (c.videos || [])) { try { await S.assets?.deleteVideo?.(vid); } catch {} }
+    for (const oid of Object.values(c.fotosOriginais || {})) { try { await S.assets?.deleteOriginal?.(oid); } catch {} }
     for (const m of Object.values(c.midiaIA || {})) for (const fid of (m.quadros || [])) { try { await S.assets?.delete(fid); } catch {} }
     await colCarros().doc(c._id).delete();
   };

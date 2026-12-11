@@ -354,7 +354,8 @@ const quadrosDaMidiaIA = (c, vid) => ((c.midiaIA || {})[vid] || {}).quadros || [
 // ---------- Baixar fotos e vídeos do carro ----------
 function midiaDoCarro(c) {
   const n = i => String(i + 1).padStart(2, '0');
-  return [...(c.fotos || []).map((id, i) => ({ tipo: 'foto', id, url: blobUrl(id), nome: `foto ${n(i)}.jpg`, rotulo: `Foto ${i + 1}` })),
+  const orig = c.fotosOriginais || {};
+  return [...(c.fotos || []).map((id, i) => ({ tipo: 'foto', id, url: blobUrl(id), original: orig[id] || null, nome: `foto ${n(i)}.jpg`, rotulo: `Foto ${i + 1}` })),
     ...(c.videos || []).map((id, i) => ({ tipo: 'video', id, url: videoUrl(id), nome: `video ${n(i)}${(String(id).match(/\.\w+$/) || ['.mp4'])[0]}`, rotulo: `Vídeo ${i + 1}` }))];
 }
 // Primeiro busca os arquivos; depois oferece "Salvar no celular" (menu de compartilhar: no iPhone, "Salvar imagens/vídeo"
@@ -396,6 +397,10 @@ function baixarMidia(lista, nomeBase) {
     for (const [i, x] of lista.entries()) {
       if (st.cancelado) return;
       desenhar(`Preparando ${i + 1} de ${lista.length}...` + (/^video/.test(x.nome) ? ' (vídeos demoram mais)' : ''));
+      // Foto com original guardado: baixa a original (qualidade do celular); se falhar, a reduzida
+      if (x.original && S.assets && S.assets.baixarOriginal) {
+        try { const b = await S.assets.baixarOriginal(x.original); st.prontos.push({ nome: x.nome.replace(/\.jpg$/, (String(x.original).match(/\.\w+$/) || ['.jpg'])[0]), blob: b }); st.originais = (st.originais || 0) + 1; continue; } catch {}
+      }
       try { const r = await fetch(x.url); if (!r.ok) throw new Error(r.status); st.prontos.push({ nome: x.nome, blob: await r.blob() }); }
       catch { st.erros++; }
     }

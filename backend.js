@@ -103,6 +103,10 @@
     // Na demonstração o vídeo fica só na memória (some ao recarregar a página)
     async uploadVideo(blob) { const id = novoId() + '.mp4'; videosDemo[id] = URL.createObjectURL(blob); return { id, url: videosDemo[id] }; },
     async deleteVideo(id) { delete videosDemo[id]; return { deleted: true }; },
+    // Na demonstração o original fica só na memória (some ao recarregar a página)
+    async uploadOriginal(file) { const id = novoId() + '.jpg'; videosDemo['o:' + id] = file; return { id }; },
+    async baixarOriginal(id) { const b = videosDemo['o:' + id]; if (!b) throw new Error('sem original'); return b; },
+    async deleteOriginal(id) { delete videosDemo['o:' + id]; return { deleted: true }; },
     async list() { return { assets: [], usage: {} }; }
   };
 
