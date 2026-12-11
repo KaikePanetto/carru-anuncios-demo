@@ -41,6 +41,7 @@ const S = {
   lista: { ids: [], picked: new Set() },
   combo: { ids: [], picked: new Set(), titulo: 'CARROS BARATOS', valor: '', docId: null, novo: null },
   combos: new Map(),
+  consultorias: new Map(), consId: null, draftCons: null, filtroCons: 'abertas',   // consultorias (telas/consultorias.js)
   proprietarios: new Map(),                    // pessoas e empresas donas dos carros (telas/proprietarios.js)
   donoId: null, donoBusca: '', donoTipo: 'todos',
   movs: [], movsLoaded: false,                 // movimentações (entradas, vendas, remoções) para os relatórios

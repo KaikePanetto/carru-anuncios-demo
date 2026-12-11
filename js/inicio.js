@@ -24,6 +24,10 @@ render();
     S.combos = new Map(snap.docs.map(d => [d.id, Object.assign({ _id: d.id }, d.data())]));
     if (S.view === 'combo' && !document.activeElement?.closest('input, textarea')) render();
   }, () => {});
+  db.collection('consultorias').onSnapshot(snap => {
+    S.consultorias = new Map(snap.docs.map(d => [d.id, Object.assign({ _id: d.id }, d.data())]));
+    if ((['consultorias', 'consultoria'].includes(S.view) || (S.view === 'estoque' && S.estoque === 'loja')) && !document.activeElement?.closest('input, textarea, select')) render();
+  }, () => {});
   db.collection('proprietarios').onSnapshot(snap => {
     S.proprietarios = new Map(snap.docs.map(d => [d.id, Object.assign({ _id: d.id }, d.data())]));
     if (['proprietarios', 'proprietario', 'carro'].includes(S.view) && !document.activeElement?.closest('input, textarea, select')) render();
@@ -53,7 +57,7 @@ render();
     if (!snap.metadata.fromCache) { S.loaded = true; S.stale = false; clearTimeout(timer); }
     else if (!S.loaded && snap.size) S.loaded = true;
     if (S.loaded) { migrarMovimentos(); fechamentoAutomatico(); }
-    if (!['novo', 'editar', 'config', 'combo'].includes(S.view) || !S.loaded) render();
+    if (!['novo', 'editar', 'config', 'combo', 'consultoriaForm'].includes(S.view) || !S.loaded) render();
     else if (S.view === 'combo' && !document.activeElement?.closest('input, textarea')) render();
   }, e => { S.loaded = true; clearTimeout(timer); app.prepend(h('div', { class: 'notice bad' }, 'Não consegui carregar o estoque. Recarregue a página.')); });
 })();

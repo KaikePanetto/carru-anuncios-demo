@@ -5,7 +5,7 @@
 */
 (function () {
   'use strict';
-  const CHAVE = 'carru-demo-v3';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
+  const CHAVE = 'carru-demo-v4';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
   const dia = 864e5, agora = Date.now();
   const iso = d => new Date(agora - d * dia).toISOString();
 
@@ -53,6 +53,16 @@
     ];
     for (const [marca, modelo, versao, ano, estoque, fipe, preco, custo, valorVenda, entrou, vendeu] of vendidos)
       carro({ marca, modelo, versao, ano, km: 40000 + (n * 3700) % 50000, cor: 'Prata', cambio: 'Automático', combustivel: 'Flex', cidade: 'Serra', estoque, fipe, preco, custo, valorVenda, status: 'vendido', estadoGeral: 'bom', criadoEm: iso(entrou), vendidoEm: iso(vendeu) });
+    // Consultorias de exemplo (Loja / Catálogo → Consultorias): uma procurando, uma negociando e uma fechada
+    docs['consultorias/demo-cons1'] = { status: 'procurando', cliente: { tipo: 'PF', nome: 'Bruno Exemplo', telefone: '(27) 90000-0001' }, procura: 'Sedã econômico, câmbio manual, para trabalhar', valorMax: 50000, carro: {}, criadoEm: iso(2), atualizadoEm: iso(2), historico: [{ em: iso(2), texto: 'Consultoria aberta' }] };
+    docs['consultorias/demo-cons2'] = { status: 'negociando', cliente: { tipo: 'PF', nome: 'Ana Exemplo', telefone: '(27) 90000-0002' }, procura: 'SUV automático até 2021, para a família', valorMax: 110000,
+      carro: { marca: 'Hyundai', modelo: 'Creta', versao: 'Pulse 1.6', ano: '2020', km: 58000, cor: 'Branco', cambio: 'Automático', combustivel: 'Flex', valor: 98000 },
+      fornecedor: { tipo: 'PJ', nome: 'Loja Exemplo Veículos', telefone: '(27) 90000-0003', responsavel: 'Carlos' }, comissaoCliente: 1500, comissaoFornecedor: 1000, criadoEm: iso(6), atualizadoEm: iso(1), historico: [{ em: iso(6), texto: 'Consultoria aberta' }] };
+    docs['consultorias/demo-cons3'] = { status: 'fechada', fechadaEm: iso(20), cliente: { tipo: 'PF', nome: 'Carla Exemplo', telefone: '(27) 90000-0004' }, procura: 'Corolla automático', carro: { marca: 'Toyota', modelo: 'Corolla', versao: 'GLi 2.0', ano: '2019', km: 70000, cor: 'Prata', cambio: 'Automático', combustivel: 'Flex', valor: 92000 },
+      fornecedor: { tipo: 'PF', nome: 'Particular Exemplo', telefone: '(27) 90000-0005' }, comissaoCliente: 2000, gastos: 150, comissaoDestinos: [{ contaId: 'pf', nome: 'Pessoa Física', tipo: 'PF', valor: 2000 }], criadoEm: iso(35), atualizadoEm: iso(20), historico: [] };
+    docs['movimentos/consultoria-demo-cons3-a'] = { tipo: 'consultoria', em: iso(20), carroId: 'demo-cons3', consultoriaId: 'demo-cons3', carro: 'Toyota Corolla', marca: 'Toyota', modelo: 'Corolla', versao: 'GLi 2.0', ano: '2019', km: 70000, cor: 'Prata', cambio: 'Automático', combustivel: 'Flex',
+      estoque: 'consultoria', tipoVeiculo: 'carro', clienteId: '', cliente: 'Carla Exemplo', fornecedorId: '', fornecedor: 'Particular Exemplo', fornecedorTipo: 'PF', entradaEm: iso(35),
+      valorVenda: 92000, comissaoCliente: 2000, comissaoFornecedor: null, comissao: 2000, gastos: 150, destinos: [{ contaId: 'pf', nome: 'Pessoa Física', tipo: 'PF', valor: 2000 }], lucro: 1850, diasAteFechar: 15 };
     docs['config/geral'] = {};
     return docs;
   }

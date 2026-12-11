@@ -118,6 +118,20 @@ function blocoContas(r) {
     tabelaHTML([{ nome: 'Conta', v: x => x.nome }, { nome: 'Tipo', v: x => x.tipo || '—' }, { nome: 'Vendas', num: true, v: x => fmtN(x.vendas) },
       { nome: 'Comissões', num: true, v: x => fmtR(x.comissoes) }, { nome: '% do total', num: true, v: x => r.comissoes ? fmtPct(x.comissoes / r.comissoes * 100) : '—' }], lista, 'Nenhuma comissão informada no período.'));
 }
+// Consultorias fechadas: faturamento (valor dos carros), comissões e lucro, separados das vendas
+function blocoConsultorias(r) {
+  const c = r.consultorias;
+  if (!c || !c.fechadas) return h('div', { class: 'small muted' }, 'Nenhuma consultoria fechada no período. Elas ficam em Loja / Catálogo → Consultorias.');
+  return h('div', { class: 'stack' },
+    h('div', { class: 'stats' },
+      stat('Fechadas', fmtN(c.fechadas), c.diasMedio != null ? `média de ${fmtN(c.diasMedio)} dias até fechar` : null),
+      stat('Faturamento de consultorias', fmtR(c.faturamento), 'valor dos carros (separado das vendas)'),
+      stat('Comissões', c.comissoes == null ? '—' : fmtR(c.comissoes), `cliente ${fmtR(c.comissoesCliente || 0)} · fornecedor ${fmtR(c.comissoesFornecedor || 0)}`),
+      stat('Lucro de consultorias', c.lucro == null ? '—' : fmtR(c.lucro), 'comissões menos os gastos'),
+      stat('Em conta PF', fmtR(c.comissoesPF || 0), c.comissoesSemConta ? `${fmtR(c.comissoesSemConta)} sem conta informada` : RG.TIPOS_CONTA.PF)),
+    c.lista ? tabelaHTML([{ nome: 'Data', v: m => new Date(m.em).toLocaleDateString('pt-BR') }, { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Cliente', v: m => m.cliente || '—' },
+      { nome: 'Valor do carro', num: true, v: m => fmtR(m.valorVenda) }, { nome: 'Comissão', num: true, v: m => m.comissao == null ? '—' : fmtR(m.comissao) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }], c.lista.slice().reverse(), '') : null);
+}
 // Vendas por proprietário (pessoa física ou empresa) e totais PF / PJ
 function blocoDonos(r) {
   const lista = r.porProprietario || [], pf = r.proprietariosPF, pj = r.proprietariosPJ, sem = r.semProprietario;
@@ -160,6 +174,7 @@ function blocoRelatorio(rel) {
     h('div', { class: 'notice info' }, rel.texto),
     h('h3', null, 'Indicadores comparados'),
     tabelaHTML([{ nome: 'Indicador', v: k => k.nome }, { nome: 'Período', num: true, v: f }, { nome: 'Anterior', num: true, v: fa }, { nome: 'Variação', num: true, v: k => k.var == null ? '—' : (k.var >= 0 ? '+' : '') + fmtPct(k.var) }], kp),
+    rel.atual.consultorias && rel.atual.consultorias.fechadas ? [h('h3', null, 'Consultorias'), blocoConsultorias(Object.assign({}, rel.atual, { consultorias: Object.assign({}, rel.atual.consultorias, { lista: rel.consultorias || [] }) }))] : null,
     h('h3', null, 'Comissões por conta'),
     blocoContas(rel.atual),
     h('h3', null, 'Vendas por proprietário'),
@@ -235,7 +250,8 @@ function vRelatorios() {
           r.comissoes == null ? 'informe a comissão nas vendas' : `média ${fmtR(r.comissaoMedia)} por carro` + (r.vendasComComissao < r.vendas ? ` · ${r.vendasComComissao} de ${r.vendas} vendas com comissão` : ''),
           ra && r.comissoes != null ? RG.variacao(r.comissoes, ra.comissoes) : null),
         stat('Ticket médio', r.ticketMedio == null ? '—' : fmtR(r.ticketMedio)),
-        stat('Lucro', r.lucro == null ? 'sem dados' : fmtR(r.lucro), r.lucro == null ? 'informe a comissão nas vendas' : `${r.vendasComCusto} de ${r.vendas} vendas com lucro calculado · margem ${fmtPct(r.margemLucro)}`),
+        stat('Lucro das vendas', r.lucro == null ? 'sem dados' : fmtR(r.lucro), r.lucro == null ? 'informe a comissão nas vendas' : `${r.vendasComCusto} de ${r.vendas} vendas com lucro calculado · margem ${fmtPct(r.margemLucro)}`),
+        stat('Lucro total', r.lucroTotal == null ? 'sem dados' : fmtR(r.lucroTotal), 'vendas + consultorias'),
         stat('Dias médios até vender', r.diasMedio == null ? '—' : fmtN(r.diasMedio) + ' dias'),
         stat('Entradas no estoque', fmtN(r.entradas), [r.removidos ? `${r.removidos} ${r.removidos === 1 ? 'removido' : 'removidos'} sem venda` : '', r.vendidosFora ? `${r.vendidosFora} vendido${r.vendidosFora === 1 ? '' : 's'} por fora` : ''].filter(Boolean).join(' · ') || null),
         stat('Estoque atual', `${fmtN(est.qtd)} ${est.qtd === 1 ? 'carro' : 'carros'}`, `${fmtR(est.valorPedido)} em preço pedido`),
@@ -245,7 +261,8 @@ function vRelatorios() {
           seg([['faturamento', 'Faturamento'], ['comissoes', 'Comissões'], ['vendas', 'Vendas']], R.grafico, v => { R.grafico = v; render(); }, 'Medida do gráfico')),
         graficoMeses(meses, R.grafico),
         h('details', null, h('summary', { class: 'small' }, 'Ver em tabela'),
-          tabelaHTML([{ nome: 'Mês', v: m => RG.rotuloMes(m.chave, true) }, { nome: 'Vendas', num: true, v: m => fmtN(m.vendas) }, { nome: 'Faturamento', num: true, v: m => fmtR(m.faturamento) }, { nome: 'Comissões', num: true, v: m => m.comissoes == null ? '—' : fmtR(m.comissoes) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Entradas', num: true, v: m => fmtN(m.entradas) }], meses.slice().reverse()))),
+          tabelaHTML([{ nome: 'Mês', v: m => RG.rotuloMes(m.chave, true) }, { nome: 'Vendas', num: true, v: m => fmtN(m.vendas) }, { nome: 'Faturamento', num: true, v: m => fmtR(m.faturamento) }, { nome: 'Comissões', num: true, v: m => m.comissoes == null ? '—' : fmtR(m.comissoes) }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Consultorias', num: true, v: m => fmtN(m.consultorias || 0) }, { nome: 'Comissões de consultoria', num: true, v: m => m.comissoesConsultorias == null ? '—' : fmtR(m.comissoesConsultorias) }, { nome: 'Entradas', num: true, v: m => fmtN(m.entradas) }], meses.slice().reverse()))),
+      h('section', { class: 'card stack' }, h('h3', null, 'Consultorias no período'), blocoConsultorias(r)),
       h('section', { class: 'card stack' }, h('h3', null, 'Comissões por conta no período'), blocoContas(r)),
       h('section', { class: 'card stack' }, h('h3', null, 'Vendas por proprietário no período'), blocoDonos(r)),
       h('section', { class: 'card stack' }, h('h3', null, 'Vendas por comprador no período'), blocoCompradores(r)),

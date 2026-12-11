@@ -59,6 +59,7 @@ function vEstoque() {
   const busca = h('input', { type: 'search', id: 'busca', placeholder: 'Buscar modelo, marca, cor, placa, proprietário...', value: S.busca, 'aria-label': 'Buscar no estoque',
     oninput: e => { S.busca = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById('busca'); el.focus(); el.setSelectionRange(pos, pos); } });
   return h('div', { class: 'stack' },
+    S.estoque === 'loja' && typeof abaLoja === 'function' ? abaLoja('carros') : null,
     h('div', { class: 'pagehead' },
       h('div', null,
         h('h1', null, S.estoque === 'loja' ? 'Loja / Catálogo' : 'Repasse'),

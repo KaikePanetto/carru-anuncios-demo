@@ -10,7 +10,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     when t is not null and length(t) >= 32
          and t = (select data->>'token' from public.docs where path = 'config/planilha')
     then jsonb_build_object(
-      'movimentos', (select coalesce(jsonb_agg((data - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'usuario' - 'obs') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'movimentos'),
+      'movimentos', (select coalesce(jsonb_agg((data - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'usuario' - 'obs' - 'cliente' - 'clienteId' - 'fornecedor' - 'fornecedorId' - 'fornecedorTipo') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'movimentos'),
       'carros', (select coalesce(jsonb_agg((data - 'historico' - 'historicoPreco' - 'textos' - 'fotos' - 'fotosOriginais' - 'videos' - 'midiaIA' - 'descricao' - 'pontosFortes' - 'problemas' - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'placa' - 'obsInterna') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'carros'))
     else null end
 $$;
@@ -23,6 +23,7 @@ const ABAS_PLANILHA = [
   ['vendas', 'Vendas', 'Uma linha por venda, com valor, custo, lucro e dias em estoque'],
   ['mensal', 'Mês a mês', 'Vendas, faturamento e lucro dos últimos 24 meses'],
   ['estoque', 'Estoque atual', 'Carros disponíveis e reservados, com dias parados'],
+  ['consultorias', 'Consultorias', 'Consultorias fechadas: valor do carro, comissões e lucro (sem nomes)'],
   ['movimentacoes', 'Movimentações', 'Tudo: entradas, vendas, vendas desfeitas e remoções']
 ];
 const SUPABASE_SQL_URL = 'https://supabase.com/dashboard';
