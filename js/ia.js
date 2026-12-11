@@ -27,7 +27,7 @@ function comPreco(t, c) {
 }
 const LIMITE_INSTAGRAM = 2200;
 const semIA = () => Promise.reject(Object.assign(new Error('IA indisponível na demonstração'), { code: 'sampling_disabled' }));
-const iaPreencher = semIA, iaParagrafo = semIA, iaCatalogo = semIA;
+const iaPreencher = semIA, iaParagrafo = semIA, iaCatalogo = semIA, iaTextoConsultoria = semIA;
 function iaErro(e) {
   return 'A IA funciona só na versão da empresa. Na demonstração, preencha os campos à mão.';
 }

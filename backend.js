@@ -5,7 +5,7 @@
 */
 (function () {
   'use strict';
-  const CHAVE = 'carru-demo-v4';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
+  const CHAVE = 'carru-demo-v5';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
   const dia = 864e5, agora = Date.now();
   const iso = d => new Date(agora - d * dia).toISOString();
 
@@ -56,8 +56,17 @@
     // Consultorias de exemplo (Loja / Catálogo → Consultorias): uma procurando, uma negociando e uma fechada
     docs['consultorias/demo-cons1'] = { status: 'procurando', cliente: { tipo: 'PF', nome: 'Bruno Exemplo', telefone: '(27) 90000-0001' }, procura: 'Sedã econômico, câmbio manual, para trabalhar', valorMax: 50000, carro: {}, criadoEm: iso(2), atualizadoEm: iso(2), historico: [{ em: iso(2), texto: 'Consultoria aberta' }] };
     docs['consultorias/demo-cons2'] = { status: 'negociando', cliente: { tipo: 'PF', nome: 'Ana Exemplo', telefone: '(27) 90000-0002' }, procura: 'SUV automático até 2021, para a família', valorMax: 110000,
-      carro: { marca: 'Hyundai', modelo: 'Creta', versao: 'Pulse 1.6', ano: '2020', km: 58000, cor: 'Branco', cambio: 'Automático', combustivel: 'Flex', valor: 98000 },
-      fornecedor: { tipo: 'PJ', nome: 'Loja Exemplo Veículos', telefone: '(27) 90000-0003', responsavel: 'Carlos' }, comissaoCliente: 1500, comissaoFornecedor: 1000, criadoEm: iso(6), atualizadoEm: iso(1), historico: [{ em: iso(6), texto: 'Consultoria aberta' }] };
+      carro: { marca: 'Hyundai', modelo: 'Creta', versao: 'Pulse 1.6', ano: '2020', km: 58000, cor: 'Branco', cambio: 'Automático', combustivel: 'Flex', valor: 98000, fipe: 101500,
+        texto: 'Carro muito conservado, com um dono só e as revisões feitas na concessionária. Os pneus estão bons e o interior está bem cuidado. Tem um risquinho no para-choque traseiro, nada que atrapalhe.' },
+      fornecedor: { tipo: 'PJ', nome: 'Loja Exemplo Veículos', telefone: '(27) 90000-0003', responsavel: 'Carlos' },
+      opcoes: [
+        { id: 'op-1', carro: { marca: 'Hyundai', modelo: 'Creta', versao: 'Pulse 1.6', ano: '2020', km: 58000, cor: 'Branco', cambio: 'Automático', combustivel: 'Flex', valor: 98000, fipe: 101500,
+          texto: 'Carro muito conservado, com um dono só e as revisões feitas na concessionária. Os pneus estão bons e o interior está bem cuidado. Tem um risquinho no para-choque traseiro, nada que atrapalhe.' },
+          fornecedor: { tipo: 'PJ', nome: 'Loja Exemplo Veículos', telefone: '(27) 90000-0003', responsavel: 'Carlos' } },
+        { id: 'op-2', carro: { marca: 'Jeep', modelo: 'Renegade', versao: 'Longitude 1.8', ano: '2019', km: 71000, cor: 'Cinza', cambio: 'Automático', combustivel: 'Flex', valor: 92000, fipe: 94800,
+          texto: 'Bem rodado de estrada, motor e câmbio sem barulho nenhum. Bancos de couro em bom estado. Os pneus da frente vão precisar de troca em breve.' },
+          fornecedor: { tipo: 'PF', nome: 'Particular Exemplo 2', telefone: '(27) 90000-0006' } }
+      ], comissaoCliente: 1500, comissaoFornecedor: 1000, criadoEm: iso(6), atualizadoEm: iso(1), historico: [{ em: iso(6), texto: 'Consultoria aberta' }] };
     docs['consultorias/demo-cons3'] = { status: 'fechada', fechadaEm: iso(20), cliente: { tipo: 'PF', nome: 'Carla Exemplo', telefone: '(27) 90000-0004' }, procura: 'Corolla automático', carro: { marca: 'Toyota', modelo: 'Corolla', versao: 'GLi 2.0', ano: '2019', km: 70000, cor: 'Prata', cambio: 'Automático', combustivel: 'Flex', valor: 92000 },
       fornecedor: { tipo: 'PF', nome: 'Particular Exemplo', telefone: '(27) 90000-0005' }, comissaoCliente: 2000, gastos: 150, comissaoDestinos: [{ contaId: 'pf', nome: 'Pessoa Física', tipo: 'PF', valor: 2000 }], criadoEm: iso(35), atualizadoEm: iso(20), historico: [] };
     docs['movimentos/consultoria-demo-cons3-a'] = { tipo: 'consultoria', em: iso(20), carroId: 'demo-cons3', consultoriaId: 'demo-cons3', carro: 'Toyota Corolla', marca: 'Toyota', modelo: 'Corolla', versao: 'GLi 2.0', ano: '2019', km: 70000, cor: 'Prata', cambio: 'Automático', combustivel: 'Flex',

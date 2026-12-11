@@ -37,6 +37,17 @@ function textoGrupoAuto(c) {
   L.push(`_${S.cfg.aviso}_`);
   return L.join('\n').replace(/\n{3,}/g, '\n\n');
 }
+// Consultoria: mensagem de um carro de opção para o cliente. Só o que interessa, sem as marcas do anúncio de grupo:
+// modelo, ano, valor e FIPE em cima, e o texto de como o carro está (escrito pelo vendedor, melhorado pela IA).
+function textoOpcaoCons(c) {
+  const L = [[titulo(c), c.versao].filter(Boolean).join(' ')];
+  if (c.ano) L.push(`Ano: ${c.ano}`);
+  if (parseNum(c.valor)) L.push(`Valor: ${fmtR(c.valor)}`);
+  if (parseNum(c.fipe)) L.push(`FIPE: ${fmtR(c.fipe)}`);
+  const t = String(c.texto || '').trim();
+  if (t) L.push('', t);
+  return L.join('\n').trim();
+}
 function blocoLista(c) {
   const L = [`*${titulo(c)}*`];
   if (c.versao) L.push(c.versao);
