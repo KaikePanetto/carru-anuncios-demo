@@ -132,11 +132,9 @@ function vendaBox(c, opts = {}) {
     const atualiza = () => {
       const partes = [];
       if (st.comissao != null) partes.push(`Comissão: ${fmtR(st.comissao)}` + (st.valor ? ` (${(st.comissao / st.valor * 100).toFixed(1).replace('.', ',')}% do valor vendido)` : ''));
-      const l = RG.lucroDaVenda({ valorVenda: st.valor, custo: st.custo, comissao: st.comissao });
-      if (l != null) partes.push(`Lucro: ${fmtR(l)}` + (st.custo != null && st.valor != null ? ` (vendido por ${fmtR(st.valor)} menos o custo ${fmtR(st.custo)})` : ' (a comissão)'));
       lucroEl.textContent = opts.combo
-        ? 'O valor e a comissão (com a mesma divisão entre as contas) serão divididos entre os carros na proporção do preço de cada um. O custo de cada carro vem do cadastro.'
-        : partes.length ? partes.join(' · ') : 'Informe a comissão para o relatório mostrar quanto a CARRU ganhou.';
+        ? 'O valor e a comissão (com a mesma divisão entre as contas) serão divididos entre os carros na proporção do preço de cada um.'
+        : partes.length ? partes.join(' · ') : 'Informe a comissão: é o lucro da CARRU nesta venda.';
     };
     const campo = (k, label, hint) => h('div', { class: 'field' }, h('label', { for: 'v-' + k }, label),
       h('input', { id: 'v-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]),
@@ -183,7 +181,6 @@ function vendaBox(c, opts = {}) {
         campo('comissao', opts.combo ? 'Comissão total do combo (R$)' : 'Comissão recebida (R$)', 'O que a CARRU ganhou nesta venda.' + (!opts.combo && !opts.correcao && parseNum(c && c.comissao) != null ? ' Já veio preenchida com a comissão combinada do carro.' : '')),
         blocoDest,
         blocoComprador,
-        opts.combo ? null : campo('custo', 'Custo do carro (R$, opcional)', 'Só se a CARRU comprou o carro: quanto pagou por ele (mais o que investiu). Em branco, o lucro é a comissão. Não coloque aqui o valor do dono.'),
         lucroEl),
         h('div', { class: 'actions end' },
           h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, 'Cancelar'),

@@ -285,13 +285,9 @@
   function inicioDoCarro(c) {
     return c.criadoEm || (c.historico && c.historico[0] && c.historico[0].em) || (c.historicoPreco && c.historicoPreco[0] && c.historicoPreco[0].em) || c.atualizadoEm || null;
   }
-  // Lucro da CARRU numa venda: com custo informado (a CARRU pagou ou investiu no carro), vendido por menos o custo;
-  // sem custo, a comissão recebida (no repasse o valor da venda é do dono). Sem nenhum dos dois, null.
-  function lucroDaVenda(m) {
-    const v = num(m && m.valorVenda), c = num(m && m.custo), com = num(m && m.comissao);
-    if (v != null && c != null) return v - c;
-    return com != null ? com : null;
-  }
+  // Lucro da CARRU numa venda: a comissão recebida (o valor da venda é do dono do carro). Sem comissão informada, null.
+  // O custo antigo do carro (campo que não aparece mais) não entra na conta.
+  function lucroDaVenda(m) { return num(m && m.comissao); }
   // Foto dos números do carro no momento do evento (para a contabilidade não mudar se o carro for editado depois)
   function movimento(tipo, c, extra = {}, em = new Date().toISOString()) {
     const fipe = num(c.fipe), preco = num(c.preco), custo = num(extra.custo !== undefined ? extra.custo : c.custo);
@@ -364,7 +360,7 @@
       else if (m.tipo === tipo + '_desfeita' && k && pilhas.has(k)) pilhas.get(k).pop();
     }
     const lista = ordenar(soltas.concat(...pilhas.values()));
-    // vendas antigas guardaram o lucro só com custo: recalcula com a regra atual (comissão quando não há custo)
+    // vendas antigas guardaram o lucro como venda menos custo: recalcula com a regra atual (a comissão)
     return tipo === 'venda' ? lista.map(m => { const l = lucroDaVenda(m); return l === m.lucro ? m : Object.assign({}, m, { lucro: l }); }) : lista;
   }
 
@@ -479,7 +475,7 @@
         (atual.vendasComComissao < atual.vendas ? ` (${atual.vendasComComissao} de ${atual.vendas} vendas com comissão informada)` : '') +
         (atual.comissaoMedia != null ? `, média de ${fmtR(atual.comissaoMedia)} por carro.` : '.'));
       if (atual.comissoesPF != null || atual.comissoesPJ != null) L.push(`Por destino: PF ${fmtR(atual.comissoesPF || 0)} e PJ ${fmtR(atual.comissoesPJ || 0)}` + (atual.comissoesSemConta ? ` (${fmtR(atual.comissoesSemConta)} sem conta informada).` : '.'));
-      if (atual.lucro != null) L.push(`O lucro das ${atual.vendasComCusto} vendas com comissão ou custo informado foi ${fmtR(atual.lucro)}` + (atual.margemLucro != null ? ` (${atual.margemLucro.toFixed(1).replace('.', ',')}% sobre o valor vendido).` : '.'));
+      if (atual.lucro != null) L.push(`O lucro das ${atual.vendasComCusto} vendas com comissão informada foi ${fmtR(atual.lucro)}` + (atual.margemLucro != null ? ` (${atual.margemLucro.toFixed(1).replace('.', ',')}% sobre o valor vendido).` : '.'));
       if (atual.diasMedio != null) L.push(`Os carros vendidos ficaram em média ${Math.round(atual.diasMedio)} dias no estoque.`);
       const r = atual.porEstoque;
       if (r.repasse.vendas && r.loja.vendas) L.push(`Repasse: ${r.repasse.vendas} (${fmtR(r.repasse.faturamento)}). Loja: ${r.loja.vendas} (${fmtR(r.loja.faturamento)}).`);
@@ -536,7 +532,7 @@
       k('Vendas', r => r.vendas, 'int'), k('Faturamento (valor vendido)', r => r.faturamento, 'moeda'), k('Ticket médio', r => r.ticketMedio, 'moeda'),
       k('Comissões recebidas', r => r.comissoes, 'moeda'), k('Comissão média por carro', r => r.comissaoMedia, 'moeda'), k('Comissão sobre o valor vendido (%)', r => r.comissaoPct, 'pct'),
       k('Comissões em conta PF', r => r.comissoesPF, 'moeda'), k('Comissões em conta PJ', r => r.comissoesPJ, 'moeda'),
-      k('Lucro (comissão ou venda menos custo)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
+      k('Lucro (comissões)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
       k('Dias médios em estoque', r => r.diasMedio, 'int'), k('Desconto médio sobre o pedido', r => r.descontoMedio, 'moeda'),
       k('Entradas no estoque', r => r.entradas, 'int'), k('Removidos sem venda', r => r.removidos, 'int'), k('Vendidos por fora (sem ganho)', r => r.vendidosFora || 0, 'int'),
       k('Vendas no Repasse', r => r.porEstoque.repasse.vendas, 'int'), k('Faturamento no Repasse', r => r.porEstoque.repasse.faturamento, 'moeda'), k('Comissões no Repasse', r => r.porEstoque.repasse.comissoes, 'moeda'),
