@@ -337,23 +337,38 @@ async function enviarFotosOpcao(D, o, files, redesenha) {
   D.estado[o.id] = { msg: files.length > lote.length ? { t: 'warn', m: `Limite de ${MAX_FOTOS} fotos: ${files.length - lote.length} ficaram de fora.` } : { t: 'good', m: 'Fotos enviadas. Salve a consultoria para concluir.' } };
   redesenha();
 }
-async function enviarVideosOpcao(D, o, files, redesenha) {
+async function enviarVideosOpcao(D, o, files, redesenha, prep) {
   const c = o.carro; c.videos = c.videos || [];
-  const lote = files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, MAX_VIDEOS - c.videos.length);
-  const ok = lote.filter(f => f.size <= MAX_VIDEO_MB * 1048576), grandes = lote.length - ok.length;
+  const LIM = MAX_VIDEO_MB * 1048576;
+  const lote = prep ? files : files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, MAX_VIDEOS - c.videos.length);
+  const ok = prep ? lote : lote.filter(f => f.size <= LIM), grandes = prep ? [] : lote.filter(f => f.size > LIM);
   D.estado[o.id] = { enviando: true };
   for (let i = 0; i < ok.length; i++) {
-    D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${(ok[i].size / 1048576).toFixed(0)} MB). Não feche esta tela...` }; redesenha();
+    let arq = ok[i];
+    if (arq.size > LIM) {
+      try { arq = await reduzirVideo(prep, arq, pct => { D.estado[o.id].msg = { t: 'info', m: `Diminuindo o vídeo ${i + 1} de ${ok.length}: ${pct}%. Deixe a tela aberta...` }; redesenha(); }, LIM); }
+      catch (e) {
+        encerrarReducaoVideo(prep);
+        const resto = e && (e.code === 'longo' || e.code === 'ilegivel') ? ok.slice(i + 1) : e && e.code === 'sem_suporte' ? [] : ok.slice(i);
+        D.estado[o.id] = { msg: { t: 'bad', m: msgReducaoVideo(e) }, grandes: resto };
+        redesenha(); return;
+      }
+    }
+    D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${(arq.size / 1048576).toFixed(0)} MB). Não feche esta tela...` }; redesenha();
     try {
-      const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
-      const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }));
+      const tipo = arq.type || (/\.mov$/i.test(arq.name) ? 'video/quicktime' : 'video/mp4');
+      const r = await S.assets.uploadVideo(arq.type ? arq : new Blob([arq], { type: tipo }));
       c.videos.push(r.id); D.novos.videos.push(r.id);
     } catch (e) {
+      encerrarReducaoVideo(prep);
       D.estado[o.id] = { msg: { t: 'bad', m: e && e.code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase.' : 'Falha ao enviar o vídeo. Tente novamente.' } };
       redesenha(); return;
     }
   }
-  D.estado[o.id] = { msg: grandes ? { t: 'warn', m: `${grandes} vídeo(s) passaram de ${MAX_VIDEO_MB} MB e ficaram de fora.` } : { t: 'good', m: 'Vídeo enviado. Salve a consultoria para concluir.' } };
+  encerrarReducaoVideo(prep);
+  D.estado[o.id] = grandes.length
+    ? { msg: { t: 'info', m: `${grandes.length === 1 ? 'Um vídeo tem' : grandes.length + ' vídeos têm'} mais de ${MAX_VIDEO_MB} MB. Toque em "Diminuir e enviar": o app diminui o tamanho aqui mesmo, sem cortar o vídeo (deixe a tela aberta).` }, grandes }
+    : { msg: { t: 'good', m: 'Vídeo enviado. Salve a consultoria para concluir.' } };
   redesenha();
 }
 
@@ -428,7 +443,11 @@ function vConsultoriaForm() {
           ...c.videos.map((id, j) => { const m = miniVideo(id, `Vídeo ${j + 1}`, () => verVideo(c.videos, j));
             m.append(h('div', { class: 'ops' }, h('button', { type: 'button', 'aria-label': 'Remover vídeo', onclick: () => { c.videos.splice(j, 1); D.removidos.videos.push(id); desenhaMidia(); } }, '✕'))); return m; }))
           : h('div', { class: 'muted small' }, 'Fotos e vídeos para enviar ao cliente.'),
-        est.msg ? h('div', { class: 'notice small ' + est.msg.t }, est.msg.m) : null);
+        est.msg ? h('div', { class: 'notice small ' + est.msg.t }, est.msg.m,
+          (est.grandes || []).length && !ocupado ? h('div', { style: 'margin-top:8px' }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
+            const fs = est.grandes; est.grandes = null;
+            enviarVideosOpcao(D, o, fs, redesenha, prepararReducaoVideo(fs.find(f => f.size > MAX_VIDEO_MB * 1048576) || fs[0]));
+          } }, 'Diminuir e enviar')) : null) : null);
     };
     desenhaMidia();
     // texto de como o carro está + botão da IA
