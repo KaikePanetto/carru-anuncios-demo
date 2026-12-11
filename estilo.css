@@ -246,7 +246,8 @@ button, .btn, a, label, input, select, textarea, .overlay, .dialog, .tabbar { to
 .midia-item.sel { border-color: var(--accent) }
 .midia-item.sel img, .midia-item.sel video { opacity: .75 }
 .midia-item.sel .marca { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
-.hero-photo { width: 100%; aspect-ratio: 4 / 3; max-height: 440px; object-fit: cover; border-radius: .75rem; background: var(--brand-soft); display: block; cursor: zoom-in; box-shadow: var(--shadow) }
+/* foto inteira, sem cortar: foto em pé ganha faixas escuras dos lados */
+.hero-photo { width: 100%; aspect-ratio: 4 / 3; max-height: 440px; object-fit: contain; border-radius: .75rem; background: #14111b; display: block; cursor: zoom-in; box-shadow: var(--shadow) }
 
 /* Textos */
 .bubble { background: var(--bubble); border-radius: 4px 14px 14px 14px; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; font-size: .95rem; line-height: 1.5; min-width: 0 }
