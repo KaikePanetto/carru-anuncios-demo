@@ -418,7 +418,7 @@ function vForm() {
         isLoja ? null : fld('estadoGeral', 'Estado geral', { req: true, select: Object.entries(ESTADOS) }),
         isLoja ? null : fld('vendeLojaPor', 'Vende na loja por (R$)', { num: true }),
         fld('comissao', 'Comissão combinada (R$)', { num: true, ph: '2.500', hint: 'Quanto a CARRU recebe ao vender este carro. Vem preenchida na venda e pode ser ajustada. Só aparece nos relatórios.' }),
-        null),
+        fld('gastos', 'Gastos da CARRU com o carro (R$, opcional)', { num: true, ph: '0', hint: 'Conserto, lavagem, documentação, frete... Sai do lucro (lucro = comissão − gastos). Não é o valor do dono. Só aparece nos relatórios.' })),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', type: 'button', onclick: () => buscarPelaPlaca(c, r => aplicarPlaca(c, D, r)) }, c.placa ? 'FIPE pela placa (' + RG.formatarPlaca(c.placa) + ')' : 'FIPE pela placa'),
         h('button', { class: 'btn', type: 'button', onclick: () => buscarFipe(c, v => { c.fipe = v; D.aiFields.delete('fipe'); render(); }) }, 'Buscar FIPE automática'),

@@ -58,9 +58,9 @@ const textoDestinosR = ds => RG.textoDestinos(ds, fmtR);
 // Destinos guardados no carro (para mostrar na tela do carro vendido)
 const destinosNoCarro = v => ({ comissaoDestinos: v && v.destinos && v.destinos.length ? v.destinos : null });
 
-// Janela da venda: pergunta o valor real, a comissão, para quais contas ela vai e o custo
+// Janela da venda: pergunta o valor real, a comissão, para quais contas ela vai e os gastos da CARRU com o carro
 // (ficam só nos relatórios, nunca no anúncio nem na IA)
-// opts: { combo: 'nome', valor, comissao, custo, destinos (valores iniciais), correcao: true (corrigir venda já feita) }
+// opts: { combo: 'nome', valor, comissao, gastos, destinos (valores iniciais), correcao: true (corrigir venda já feita) }
 function vendaBox(c, opts = {}) {
   return new Promise(res => {
     const ini = (k, carro) => opts[k] !== undefined ? parseNum(opts[k]) : carro;
@@ -68,7 +68,7 @@ function vendaBox(c, opts = {}) {
     const st = {
       valor: ini('valor', parseNum(c && c.preco)),
       comissao: ini('comissao', opts.combo ? null : parseNum(c && c.comissao)),
-      custo: ini('custo', opts.combo ? null : parseNum(c && c.custo)),
+      gastos: ini('gastos', opts.combo ? null : parseNum(c && c.gastos)),
       dest: {},              // contaId -> valor
       // Comprador (opcional): mesmo cadastro de pessoas e empresas dos proprietários
       comprador: Object.assign({ tipo: 'PF' }, opts.comprador ? JSON.parse(JSON.stringify(opts.comprador)) : {}),
@@ -132,9 +132,10 @@ function vendaBox(c, opts = {}) {
     const atualiza = () => {
       const partes = [];
       if (st.comissao != null) partes.push(`Comissão: ${fmtR(st.comissao)}` + (st.valor ? ` (${(st.comissao / st.valor * 100).toFixed(1).replace('.', ',')}% do valor vendido)` : ''));
+      if (st.gastos != null) partes.push(`Lucro: ${fmtR(RG.lucroDaVenda({ comissao: st.comissao, gastos: st.gastos }))} (comissão menos os gastos)`);
       lucroEl.textContent = opts.combo
         ? 'O valor e a comissão (com a mesma divisão entre as contas) serão divididos entre os carros na proporção do preço de cada um.'
-        : partes.length ? partes.join(' · ') : 'Informe a comissão: é o lucro da CARRU nesta venda.';
+        : partes.length ? partes.join(' · ') : 'Informe a comissão: o lucro da CARRU é a comissão menos os gastos com o carro.';
     };
     const campo = (k, label, hint) => h('div', { class: 'field' }, h('label', { for: 'v-' + k }, label),
       h('input', { id: 'v-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]),
@@ -162,7 +163,7 @@ function vendaBox(c, opts = {}) {
       if (RG.somaDestinos(ds) - (st.comissao || 0) > 0.009) { toast('A divisão entre as contas passou do valor da comissão'); return; }
       const temComprador = st.verComprador && RG.temProprietario(st.comprador);
       if (temComprador) { const erros = RG.validarProprietario(st.comprador); if (erros.length) { toast(erros[0] + ' do comprador'); return; } }
-      const fim = (compradorId, comprador) => close({ valorVenda: st.valor, comissao: st.comissao, custo: st.custo, destinos: ds, compradorId, comprador });
+      const fim = (compradorId, comprador) => close({ valorVenda: st.valor, comissao: st.comissao, gastos: st.gastos, destinos: ds, compradorId, comprador });
       if (!temComprador) { fim(null, null); return; }
       // grava (ou acha) o comprador no cadastro de pessoas e empresas
       if (st.compradorId && RG.chaveProprietario(S.proprietarios.get(st.compradorId)) !== RG.chaveProprietario(st.comprador)) st.compradorId = null;
@@ -181,6 +182,7 @@ function vendaBox(c, opts = {}) {
         campo('comissao', opts.combo ? 'Comissão total do combo (R$)' : 'Comissão recebida (R$)', 'O que a CARRU ganhou nesta venda.' + (!opts.combo && !opts.correcao && parseNum(c && c.comissao) != null ? ' Já veio preenchida com a comissão combinada do carro.' : '')),
         blocoDest,
         blocoComprador,
+        opts.combo ? null : campo('gastos', 'Gastos da CARRU com o carro (R$, opcional)', 'Conserto, lavagem, documentação, frete... O lucro é a comissão menos esses gastos. Em branco, o lucro é a comissão. Não é o valor do dono.'),
         lucroEl),
         h('div', { class: 'actions end' },
           h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, 'Cancelar'),
@@ -217,27 +219,27 @@ function atualizarAnuncioManual(antes, depois) {
 // Campos que a venda grava no carro. Venda por fora (o dono vendeu sem a CARRU): sem valor, comissão nem comprador.
 function camposDaVenda(v) {
   if (v.porFora) return Object.assign({ vendidoPorFora: true, valorVenda: null, comissaoRecebida: null }, destinosNoCarro(null), compradorNoCarro(null));
-  return Object.assign({ vendidoPorFora: false, valorVenda: v.valorVenda, comissaoRecebida: v.comissao }, destinosNoCarro(v), compradorNoCarro(v), v.custo != null ? { custo: v.custo } : {});
+  return Object.assign({ vendidoPorFora: false, valorVenda: v.valorVenda, comissaoRecebida: v.comissao }, destinosNoCarro(v), compradorNoCarro(v), v.gastos != null ? { gastos: v.gastos } : {});
 }
 const camposSemVenda = () => Object.assign({ vendidoPorFora: false, valorVenda: null, comissaoRecebida: null }, destinosNoCarro(null), compradorNoCarro(null));
 // Registra nos relatórios: venda normal, ou "vendido por fora" (sai do estoque, mas não conta venda, faturamento nem comissão)
 function registrarVenda(c, v) {
   if (v.porFora) return registrarMov('venda_fora', c);
-  return registrarMov('venda', c, { valorVenda: v.valorVenda, comissao: v.comissao, destinos: v.destinos || [] });
+  return registrarMov('venda', c, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, destinos: v.destinos || [] }, v.gastos !== undefined ? { gastos: v.gastos } : {}));
 }
 const registrarVendaDesfeita = (c, eraFora) => registrarMov(eraFora ? 'venda_fora_desfeita' : 'venda_desfeita', c);
-// Corrige valor de venda, comissão e custo de um carro já vendido.
+// Corrige valor de venda, comissão e gastos de um carro já vendido.
 // Atualiza a venda registrada (relatórios, planilha e Excel recalculam sozinhos), o carro e o histórico.
 async function corrigirVenda(c) {
   const mov = RG.vendaAtualDoCarro(S.movs || [], c._id);
-  const antes = mov ? { valorVenda: mov.valorVenda, comissao: mov.comissao, custo: mov.custo, destinos: mov.destinos || [] }
-                    : { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, custo: c.custo, destinos: c.comissaoDestinos || [] };
+  const antes = mov ? { valorVenda: mov.valorVenda, comissao: mov.comissao, gastos: mov.gastos, destinos: mov.destinos || [] }
+                    : { valorVenda: c.valorVenda, comissao: c.comissaoRecebida, gastos: c.gastos, destinos: c.comissaoDestinos || [] };
   const compAntes = compradorDoCarro(c);
-  const v = await vendaBox(c, { correcao: true, valor: antes.valorVenda, comissao: antes.comissao == null ? null : antes.comissao, custo: antes.custo == null ? null : antes.custo, destinos: antes.destinos, comprador: compAntes, compradorId: c.compradorId || null });
+  const v = await vendaBox(c, { correcao: true, valor: antes.valorVenda, comissao: antes.comissao == null ? null : antes.comissao, gastos: antes.gastos == null ? null : antes.gastos, destinos: antes.destinos, comprador: compAntes, compradorId: c.compradorId || null });
   if (!v) return;
   const mud = [];
   const cmp = (nome, a, b) => { a = parseNum(a); b = parseNum(b); if (a !== b) mud.push(`${nome}: ${a == null ? '—' : fmtN(a)} → ${b == null ? '—' : fmtN(b)}`); };
-  cmp('vendido por', antes.valorVenda, v.valorVenda); cmp('comissão', antes.comissao, v.comissao); cmp('custo', antes.custo, v.custo);
+  cmp('vendido por', antes.valorVenda, v.valorVenda); cmp('comissão', antes.comissao, v.comissao); cmp('gastos', antes.gastos, v.gastos);
   const dA = RG.textoDestinos(antes.destinos, fmtN), dB = RG.textoDestinos(v.destinos, fmtN);
   if (dA !== dB) mud.push(`divisão da comissão: ${dA || '—'} → ${dB || '—'}`);
   const nA = RG.nomeProprietario(compAntes), nB = RG.nomeProprietario(v.comprador);
@@ -246,14 +248,14 @@ async function corrigirVenda(c) {
   const conta = { destinos: v.destinos || [] };
   try {
     if (mov && mov._id) {
-      const novo = Object.assign(RG.ajustarVenda(mov, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo }, conta)), compradorNaVenda(v));
+      const novo = Object.assign(RG.ajustarVenda(mov, Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, gastos: v.gastos }, conta)), compradorNaVenda(v));
       delete novo._id;
       await S.db.collection('movimentos').doc(mov._id).set(JSON.parse(JSON.stringify(novo)));
     } else {
       // Carro vendido sem venda registrada nos relatórios: registra agora com os valores corrigidos
-      await registrarMov('venda', Object.assign({}, c, { valorVenda: v.valorVenda }, compradorNoCarro(v)), Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, custo: v.custo, obs: 'Venda registrada ao corrigir os valores' }, conta));
+      await registrarMov('venda', Object.assign({}, c, { valorVenda: v.valorVenda }, compradorNoCarro(v)), Object.assign({ valorVenda: v.valorVenda, comissao: v.comissao, gastos: v.gastos, obs: 'Venda registrada ao corrigir os valores' }, conta));
     }
-    await atualizar(c._id, Object.assign({ valorVenda: v.valorVenda, comissaoRecebida: v.comissao, custo: v.custo, historico: comHistorico(c, 'Venda corrigida: ' + mud.join('; ')) }, destinosNoCarro(v), compradorNoCarro(v)));
+    await atualizar(c._id, Object.assign({ valorVenda: v.valorVenda, comissaoRecebida: v.comissao, gastos: v.gastos, historico: comHistorico(c, 'Venda corrigida: ' + mud.join('; ')) }, destinosNoCarro(v), compradorNoCarro(v)));
     toast('Venda corrigida. Relatórios atualizados.');
   } catch (e) { toast(dbErro(e)); }
 }
@@ -411,7 +413,7 @@ function diffHistorico(antes, depois) {
   const out = [];
   const num = (k, nome) => { const a = parseNum(antes[k]), b = parseNum(depois[k]); if (a !== b && (a || b)) out.push(`${nome}: ${a ? fmtN(a) : '—'} → ${b ? fmtN(b) : '—'}` + (k === 'preco' && a && b ? (b < a ? ' (reduziu)' : ' (aumentou)') : '')); };
   const txt = (k, nome, map) => { const a = antes[k] || '', b = depois[k] || ''; if (a !== b) out.push(`${nome}: ${(map ? map[a] : a) || '—'} → ${(map ? map[b] : b) || '—'}`); };
-  num('preco', 'Preço'); num('fipe', 'FIPE'); num('km', 'KM'); num('vendeLojaPor', 'Vende na loja por'); num('promoDe', 'Promoção "de"'); num('custo', 'Custo'); num('comissao', 'Comissão combinada');
+  num('preco', 'Preço'); num('fipe', 'FIPE'); num('km', 'KM'); num('vendeLojaPor', 'Vende na loja por'); num('promoDe', 'Promoção "de"'); num('gastos', 'Gastos'); num('comissao', 'Comissão combinada');
   txt('status', 'Situação', { disponivel: 'Disponível', reservado: 'Reservado', vendido: 'Vendido' });
   if ((antes.placa || '') !== (depois.placa || '')) out.push(`Placa: ${antes.placa ? RG.formatarPlaca(antes.placa) : '—'} → ${depois.placa ? RG.formatarPlaca(depois.placa) : '—'}`);
   txt('estadoGeral', 'Estado', ESTADOS); txt('versao', 'Versão'); txt('ano', 'Ano'); txt('cor', 'Cor'); txt('cidade', 'Cidade'); txt('promoObs', 'Promoção');
