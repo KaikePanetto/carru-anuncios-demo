@@ -305,13 +305,10 @@ function vForm() {
 
   const salvar = async () => {
     D.tentouSalvar = true;
-    const falta = ['marca', 'modelo', 'ano', 'preco'].filter(k => !String(c[k] ?? '').trim());
-    if (c.km === '' || c.km == null) falta.push('km');
-    if (!isLoja && !c.estadoGeral) falta.push('estadoGeral');
-    if (!isLoja && !c.fipe) falta.push('fipe');
-    if (falta.length) {
-      const nomes = { marca: 'Marca', modelo: 'Modelo', ano: 'Ano', km: 'KM', preco: 'Preço', estadoGeral: 'Estado geral', fipe: 'FIPE' };
-      D.msg = { t: 'bad', m: 'Preencha antes de salvar: ' + falta.map(k => nomes[k]).join(', ') + '.' }; render(); return;
+    // Nenhum campo é obrigatório: o que não for informado fica fora do anúncio (a km sai como "A confirmar").
+    // Só pede marca ou modelo para o carro ter um nome na lista.
+    if (!String(c.marca ?? '').trim() && !String(c.modelo ?? '').trim()) {
+      D.msg = { t: 'bad', m: 'Informe pelo menos a marca ou o modelo, para o carro ter um nome.' }; render(); return;
     }
     // Proprietário (opcional): precisa do nome; grava no cadastro de proprietários e guarda uma cópia no carro
     const errosProp = RG.validarProprietario(c.proprietario);
@@ -411,11 +408,11 @@ function vForm() {
     h('section', { class: 'card stack' },
       h('h3', null, '2. Confira os dados'),
       h('div', { class: 'grid2' },
-        fld('marca', 'Marca', { req: true, ph: moto ? 'Honda' : 'Toyota' }), fld('modelo', 'Modelo', { req: true, ph: moto ? 'CG 160' : 'Corolla' }), fld('versao', moto ? 'Versão / cilindrada' : 'Versão', { ph: moto ? 'Titan 160 cc' : 'XEI 2.0 aut.' }),
-        fld('ano', 'Ano', { req: true, ph: '2019 ou 2010/11' }), fld('km', 'KM', { req: true, num: true, ph: '80.000' }), fld('cor', 'Cor'),
+        fld('marca', 'Marca', { ph: moto ? 'Honda' : 'Toyota' }), fld('modelo', 'Modelo', { ph: moto ? 'CG 160' : 'Corolla' }), fld('versao', moto ? 'Versão / cilindrada' : 'Versão', { ph: moto ? 'Titan 160 cc' : 'XEI 2.0 aut.' }),
+        fld('ano', 'Ano', { ph: '2019 ou 2010/11' }), fld('km', 'KM', { num: true, ph: '80.000', hint: 'Em branco, o anúncio mostra "A confirmar".' }), fld('cor', 'Cor'),
         fld('cambio', 'Câmbio', { select: moto ? CAMBIOS_MOTO : CAMBIOS }), fld('combustivel', 'Combustível', { select: COMBUST }), fld('cidade', 'Cidade', { ph: 'Vila Velha' }),
-        fld('fipe', 'FIPE (R$)', { num: true, req: !isLoja, ph: '105.000' }), fld('preco', isLoja ? 'Preço (R$)' : 'Preço pedido (R$)', { req: true, num: true, ph: '95.000' }),
-        isLoja ? null : fld('estadoGeral', 'Estado geral', { req: true, select: Object.entries(ESTADOS) }),
+        fld('fipe', 'FIPE (R$)', { num: true, ph: '105.000' }), fld('preco', isLoja ? 'Preço (R$)' : 'Preço pedido (R$)', { num: true, ph: '95.000' }),
+        isLoja ? null : fld('estadoGeral', 'Estado geral', { select: Object.entries(ESTADOS) }),
         isLoja ? null : fld('vendeLojaPor', 'Vende na loja por (R$)', { num: true }),
         fld('comissao', 'Comissão combinada (R$)', { num: true, ph: '2.500', hint: 'Quanto a CARRU recebe ao vender este carro. Vem preenchida na venda e pode ser ajustada. Só aparece nos relatórios.' }),
         fld('gastos', 'Gastos da CARRU com o carro (R$, opcional)', { num: true, ph: '0', hint: 'Conserto, lavagem, documentação, frete... Sai do lucro (lucro = comissão − gastos). Não é o valor do dono. Só aparece nos relatórios.' })),

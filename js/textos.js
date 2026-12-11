@@ -5,6 +5,9 @@
 // ---------- Modelos de texto ----------
 // normTxt e semRepetir ficam em regras.js (testados em testes.html)
 const { normTxt, semRepetir } = RG;
+// Quilometragem nos textos: o número ou, sem km informada, "A confirmar" (os outros dados que faltam simplesmente não aparecem)
+const temKm = c => c && c.km != null && String(c.km).trim() !== '';
+const KM_A_CONFIRMAR = 'A confirmar';
 // Anúncio do grupo: o texto editado à mão (textos.grupoManual), se houver; senão o montado automaticamente
 function textoGrupo(c) { const m = c && c.textos && c.textos.grupoManual; return m && String(m).trim() ? String(m) : textoGrupoAuto(c); }
 // Anúncio montado automaticamente com os dados do carro e o texto do estado
@@ -19,7 +22,7 @@ function textoGrupoAuto(c) {
   if (c.combustivel) L.push(`*COMBUSTÍVEL:* ${c.combustivel}`);
   if (c.cor) L.push(`*COR:* ${c.cor}`);
   if (c.cambio) L.push(`*CÂMBIO:* ${c.cambio}`);
-  if (c.km != null && c.km !== '') L.push(`*KM:* ${fmtN(c.km)}`);
+  L.push(`*KM:* ${temKm(c) ? fmtN(c.km) : KM_A_CONFIRMAR}`);
   L.push('');
   const par = (c.textos && c.textos.paragrafo) || '';
   const desc = par.trim() ? par.trim().split('\n') : [];
@@ -38,7 +41,7 @@ function blocoLista(c) {
   const L = [`*${titulo(c)}*`];
   if (c.versao) L.push(c.versao);
   // Separador com hífen que não quebra (U+2011): parece o mesmo "-", mas o WhatsApp não junta "2025 - 48.000" num número de telefone (link)
-  L.push([c.ano, c.km != null && c.km !== '' ? fmtN(c.km) + 'km' : ''].filter(Boolean).join(' \u2011 '));
+  L.push([c.ano, temKm(c) ? fmtN(c.km) + 'km' : 'km a confirmar'].filter(Boolean).join(' \u2011 '));
   for (const t of (c.tags || [])) L.push(t);
   if (c.fipe) L.push(`Fipe: ${fmtN(c.fipe)}`);
   if (c.preco) L.push(`Preço: ${fmtN(c.preco)}` + ((c.reduzirRestante || 0) > 0 ? ' *(REDUZIU)*' : ''));
@@ -57,7 +60,7 @@ function blocoCombo(c, n) {
   const L = [`*${n}) ${up([titulo(c), c.versao].filter(Boolean).join(' '))}*`];
   const linha = [c.ano, c.cambio ? String(c.cambio).toLowerCase() : ''].filter(Boolean).join(', ');
   if (linha) L.push(linha);
-  if (c.km != null && c.km !== '') L.push(fmtN(c.km) + 'km');
+  L.push(temKm(c) ? fmtN(c.km) + 'km' : 'KM: ' + KM_A_CONFIRMAR);
   if (c.fipe) L.push(`Fipe: ${fmtN(c.fipe)}`);
   if (c.preco) L.push(`Preço: ${fmtN(c.preco)}`);
   const r = String((c.textos && c.textos.resumoCurto) || '').trim();
