@@ -285,6 +285,13 @@
   function inicioDoCarro(c) {
     return c.criadoEm || (c.historico && c.historico[0] && c.historico[0].em) || (c.historicoPreco && c.historicoPreco[0] && c.historicoPreco[0].em) || c.atualizadoEm || null;
   }
+  // Lucro da CARRU numa venda: com custo informado (a CARRU pagou ou investiu no carro), vendido por menos o custo;
+  // sem custo, a comissão recebida (no repasse o valor da venda é do dono). Sem nenhum dos dois, null.
+  function lucroDaVenda(m) {
+    const v = num(m && m.valorVenda), c = num(m && m.custo), com = num(m && m.comissao);
+    if (v != null && c != null) return v - c;
+    return com != null ? com : null;
+  }
   // Foto dos números do carro no momento do evento (para a contabilidade não mudar se o carro for editado depois)
   function movimento(tipo, c, extra = {}, em = new Date().toISOString()) {
     const fipe = num(c.fipe), preco = num(c.preco), custo = num(extra.custo !== undefined ? extra.custo : c.custo);
@@ -301,7 +308,6 @@
       // Quem comprou (mesmo cadastro de pessoas e empresas dos proprietários). Só o nome e o tipo: telefone fica no cadastro.
       m.compradorId = c.compradorId || ''; m.comprador = nomeProprietario(c.comprador); m.compradorTipo = m.comprador ? tipoProprietario(c.comprador) : '';
       m.valorVenda = num(extra.valorVenda) != null ? num(extra.valorVenda) : preco;
-      m.lucro = m.valorVenda != null && custo != null ? m.valorVenda - custo : null;
       m.descontoPedido = preco != null && m.valorVenda != null ? preco - m.valorVenda : null;
       m.abaixoFipe = fipe != null && m.valorVenda != null ? fipe - m.valorVenda : null;
       // Comissão recebida pela CARRU nesta venda (o que realmente entra; o valor de venda é do dono do carro)
@@ -309,6 +315,7 @@
       // Para onde foi a comissão: [{ contaId, nome, tipo: 'PF'|'PJ', valor }] (foto do nome e do tipo no momento)
       const ds = normalizarDestinos(extra.destinos);
       if (ds.length) m.destinos = ds;
+      m.lucro = lucroDaVenda(m);
     }
     if (tipo === 'venda' || tipo === 'venda_fora' || tipo === 'remocao') m.diasEmEstoque = dias(m.entradaEm, em);
     if (tipo === 'remocao') m.jaVendido = (c.status || 'disponivel') === 'vendido';
@@ -321,7 +328,7 @@
     const r = Object.assign({}, m);
     for (const k of ['valorVenda', 'custo', 'comissao']) if (novos[k] !== undefined) r[k] = num(novos[k]);
     if (novos.destinos !== undefined) { const ds = normalizarDestinos(novos.destinos); if (ds.length) r.destinos = ds; else delete r.destinos; }
-    r.lucro = r.valorVenda != null && r.custo != null ? r.valorVenda - r.custo : null;
+    r.lucro = lucroDaVenda(r);
     r.descontoPedido = num(r.preco) != null && r.valorVenda != null ? r.preco - r.valorVenda : null;
     r.abaixoFipe = num(r.fipe) != null && r.valorVenda != null ? r.fipe - r.valorVenda : null;
     r.ajustadoEm = em;
@@ -356,7 +363,9 @@
       if (m.tipo === tipo) { if (!k) { soltas.push(m); continue; } if (!pilhas.has(k)) pilhas.set(k, []); pilhas.get(k).push(m); }
       else if (m.tipo === tipo + '_desfeita' && k && pilhas.has(k)) pilhas.get(k).pop();
     }
-    return ordenar(soltas.concat(...pilhas.values()));
+    const lista = ordenar(soltas.concat(...pilhas.values()));
+    // vendas antigas guardaram o lucro só com custo: recalcula com a regra atual (comissão quando não há custo)
+    return tipo === 'venda' ? lista.map(m => { const l = lucroDaVenda(m); return l === m.lucro ? m : Object.assign({}, m, { lucro: l }); }) : lista;
   }
 
   // ---------- Relatórios ----------
@@ -470,7 +479,7 @@
         (atual.vendasComComissao < atual.vendas ? ` (${atual.vendasComComissao} de ${atual.vendas} vendas com comissão informada)` : '') +
         (atual.comissaoMedia != null ? `, média de ${fmtR(atual.comissaoMedia)} por carro.` : '.'));
       if (atual.comissoesPF != null || atual.comissoesPJ != null) L.push(`Por destino: PF ${fmtR(atual.comissoesPF || 0)} e PJ ${fmtR(atual.comissoesPJ || 0)}` + (atual.comissoesSemConta ? ` (${fmtR(atual.comissoesSemConta)} sem conta informada).` : '.'));
-      if (atual.lucro != null) L.push(`O lucro das ${atual.vendasComCusto} vendas com custo informado foi ${fmtR(atual.lucro)}` + (atual.margemLucro != null ? ` (${atual.margemLucro.toFixed(1).replace('.', ',')}% sobre o valor vendido).` : '.'));
+      if (atual.lucro != null) L.push(`O lucro das ${atual.vendasComCusto} vendas com comissão ou custo informado foi ${fmtR(atual.lucro)}` + (atual.margemLucro != null ? ` (${atual.margemLucro.toFixed(1).replace('.', ',')}% sobre o valor vendido).` : '.'));
       if (atual.diasMedio != null) L.push(`Os carros vendidos ficaram em média ${Math.round(atual.diasMedio)} dias no estoque.`);
       const r = atual.porEstoque;
       if (r.repasse.vendas && r.loja.vendas) L.push(`Repasse: ${r.repasse.vendas} (${fmtR(r.repasse.faturamento)}). Loja: ${r.loja.vendas} (${fmtR(r.loja.faturamento)}).`);
@@ -527,7 +536,7 @@
       k('Vendas', r => r.vendas, 'int'), k('Faturamento (valor vendido)', r => r.faturamento, 'moeda'), k('Ticket médio', r => r.ticketMedio, 'moeda'),
       k('Comissões recebidas', r => r.comissoes, 'moeda'), k('Comissão média por carro', r => r.comissaoMedia, 'moeda'), k('Comissão sobre o valor vendido (%)', r => r.comissaoPct, 'pct'),
       k('Comissões em conta PF', r => r.comissoesPF, 'moeda'), k('Comissões em conta PJ', r => r.comissoesPJ, 'moeda'),
-      k('Lucro (vendas com custo)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
+      k('Lucro (comissão ou venda menos custo)', r => r.lucro, 'moeda'), k('Margem de lucro (%)', r => r.margemLucro, 'pct'),
       k('Dias médios em estoque', r => r.diasMedio, 'int'), k('Desconto médio sobre o pedido', r => r.descontoMedio, 'moeda'),
       k('Entradas no estoque', r => r.entradas, 'int'), k('Removidos sem venda', r => r.removidos, 'int'), k('Vendidos por fora (sem ganho)', r => r.vendidosFora || 0, 'int'),
       k('Vendas no Repasse', r => r.porEstoque.repasse.vendas, 'int'), k('Faturamento no Repasse', r => r.porEstoque.repasse.faturamento, 'moeda'), k('Comissões no Repasse', r => r.porEstoque.repasse.comissoes, 'moeda'),
@@ -730,7 +739,7 @@
     const a = rel.atual, b = rel.anterior, e = rel.estoque || {};
     const cards = [
       ['Vendas', fmtN(a.vendas), varTxt(a.vendas, b.vendas)], ['Faturamento', moeda(a.faturamento), varTxt(a.faturamento, b.faturamento)],
-      ['Comissões recebidas', a.comissoes == null ? 'sem comissão' : moeda(a.comissoes), a.comissoes == null ? 'informe a comissão na venda' : varTxt(a.comissoes, b.comissoes)], ['Lucro', a.lucro == null ? 'sem custo' : moeda(a.lucro), a.lucro == null ? 'informe o custo na venda' : varTxt(a.lucro, b.lucro)],
+      ['Comissões recebidas', a.comissoes == null ? 'sem comissão' : moeda(a.comissoes), a.comissoes == null ? 'informe a comissão na venda' : varTxt(a.comissoes, b.comissoes)], ['Lucro', a.lucro == null ? 'sem dados' : moeda(a.lucro), a.lucro == null ? 'informe a comissão na venda' : varTxt(a.lucro, b.lucro)],
       ['Dias médios em estoque', a.diasMedio == null ? '—' : fmtN(a.diasMedio), ''], ['Entradas no estoque', fmtN(a.entradas), varTxt(a.entradas, b.entradas)],
       ['Removidos sem venda', fmtN(a.removidos), a.vendidosFora ? `${a.vendidosFora} vendido${a.vendidosFora === 1 ? '' : 's'} por fora` : ''], ['Estoque atual', fmtN(e.qtd) + (e.qtd === 1 ? ' carro' : ' carros'), e.valorPedido ? moeda(e.valorPedido) + ' pedidos' : '']
     ];
@@ -809,7 +818,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, trocarValores, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

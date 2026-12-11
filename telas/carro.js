@@ -226,7 +226,7 @@ function vCarro() {
           c.status !== 'vendido' && RG.num(c.comissao) != null ? [h('dt', null, 'Comissão combinada'), h('dd', null, fmtR(c.comissao))] : null,
           RG.num(c.custo) != null ? [h('dt', null, 'Custo'), h('dd', null, fmtR(c.custo))] : null,
           c.status === 'vendido' && c.vendidoPorFora ? [h('dt', null, 'Venda'), h('dd', null, 'Vendido por fora pelo dono · a CARRU não recebeu nada')] : null,
-          c.status === 'vendido' && !c.vendidoPorFora && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (RG.num(c.custo) != null ? ` · lucro ${fmtR(c.valorVenda - c.custo)}` : ''))] : null,
+          c.status === 'vendido' && !c.vendidoPorFora && RG.num(c.valorVenda) != null ? [h('dt', null, 'Vendido por'), h('dd', null, fmtR(c.valorVenda) + (l => l != null ? ` · lucro ${fmtR(l)}` + (RG.num(c.custo) != null ? ' (menos o custo)' : ' (comissão)') : '')(RG.lucroDaVenda({ valorVenda: c.valorVenda, custo: c.custo, comissao: c.comissaoRecebida })))] : null,
           c.status === 'vendido' && !c.vendidoPorFora ? [h('dt', null, 'Comissão recebida'), h('dd', null, RG.num(c.comissaoRecebida) != null ? fmtR(c.comissaoRecebida) : 'não informada')] : null,
           c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
           !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null,
@@ -338,8 +338,8 @@ function verMidia(itens, i, nomeBase) {
   if (!itens.length) return;
   let idx = Math.max(0, Math.min(i, itens.length - 1)), ultimaTroca = 0;
   const palco = h('div', { class: 'midia-palco' });
-  const rot = h('span', { class: 'small muted' });
-  const abrir = h('a', { class: 'btn', target: '_blank', rel: 'noopener' }, 'Abrir em nova aba');
+  const rot = h('span', { class: 'small muted rot' });
+  const abrir = h('a', { class: 'btn abrir-aba', target: '_blank', rel: 'noopener' }, 'Abrir em nova aba');
   const zoom = zoomavel(palco);
   const mostrar = () => {
     const it = itens[idx];
@@ -357,10 +357,10 @@ function verMidia(itens, i, nomeBase) {
   palco.addEventListener('touchstart', e => { x0 = e.touches.length === 1 && !zoom.ativo() ? e.touches[0].clientX : null; }, { passive: true });
   palco.addEventListener('touchmove', e => { if (e.touches.length > 1 || zoom.ativo()) x0 = null; }, { passive: true });
   palco.addEventListener('touchend', e => { if (x0 == null || zoom.ativo()) { x0 = null; return; } const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) nav(dx < 0 ? 1 : -1); });
-  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov && Date.now() - ultimaTroca > 700) close(); } },
+  const ov = h('div', { class: 'overlay overlay-viewer', onclick: e => { if (e.target === ov && Date.now() - ultimaTroca > 700) close(); } },
     h('div', { class: 'dialog viewer', style: 'max-width:900px' }, palco,
-      h('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
-        itens.length > 1 ? h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': 'Anterior', onclick: () => nav(-1) }, '←'), h('button', { class: 'btn', 'aria-label': 'Próximo', onclick: () => nav(1) }, '→'), rot) : rot,
+      h('div', { class: 'viewer-bar' },
+        itens.length > 1 ? h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': 'Anterior', onclick: () => nav(-1) }, '←'), rot, h('button', { class: 'btn', 'aria-label': 'Próximo', onclick: () => nav(1) }, '→')) : rot,
         h('div', { class: 'row zoom-bts' },
           h('button', { class: 'btn', 'aria-label': 'Diminuir zoom', onclick: () => zoom.passo(1 / 1.5) }, '−'),
           h('button', { class: 'btn', 'aria-label': 'Aumentar zoom', onclick: () => zoom.passo(1.5) }, '+'),
