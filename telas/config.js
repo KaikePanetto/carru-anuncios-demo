@@ -37,13 +37,17 @@ function vConfig() {
       inp('lojaRodape', 'Rodapé da loja', true), inp('assinatura', 'Assinatura')),
     // Modelos reais de texto que a IA imita no catálogo e no Instagram (padrão em js/modelos-texto.js)
     (() => {
-      const ta = h('textarea', { id: 'c-modelosLoja', class: 'autogrow', value: f.modelosLoja || '', disabled: S.admin ? null : true,
+      // Caixa de tamanho fixo, com rolagem por dentro (o texto dos modelos é longo)
+      const contar = v => String(v || '').split(/^\s*-{5,}\s*$/m).filter(x => x.trim()).length;
+      const qtd = h('span', { class: 'small muted' });
+      const ajusta = () => { const n = contar(ta.value); qtd.textContent = n ? `${n} ${n === 1 ? 'modelo' : 'modelos'} salvos` : 'Nenhum modelo'; };
+      const ta = h('textarea', { id: 'c-modelosLoja', value: f.modelosLoja || '', disabled: S.admin ? null : true, 'aria-label': 'Modelos de texto da loja',
+        style: 'height:min(320px, 45vh);min-height:160px;overflow-y:auto;resize:vertical;font-size:max(16px, .92em)',
         oninput: e => { f.modelosLoja = e.target.value; ajusta(); } });
-      const ajusta = () => crescerTextarea(ta);
-      requestAnimationFrame(ajusta); setTimeout(ajusta, 0);
+      ajusta();
       return h('section', { class: 'card stack' }, h('h3', null, 'Modelos de texto da loja (para a IA)'),
         h('div', { class: 'muted small' }, 'A IA escreve o catálogo e o Instagram imitando estes anúncios reais. Cole aqui os textos que vocês gostam, separando um do outro com uma linha só com -----. Use {{PRECO}} e {{FIPE}} no lugar dos valores. Comece um modelo com [MODELO OPORTUNIDADE] para o formato de preço especial.'),
-        h('div', { class: 'field' }, ta),
+        h('div', { class: 'field' }, ta), qtd,
         S.admin ? h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { f.modelosLoja = MODELOS_LOJA_PADRAO; ta.value = f.modelosLoja; ajusta(); toast('Modelos padrão restaurados. Toque em Salvar configurações.'); } }, 'Restaurar modelos padrão')) : null);
     })(),
     S.admin ? h('div', { class: 'actions end' },
