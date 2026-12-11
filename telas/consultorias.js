@@ -103,7 +103,7 @@ function abaLoja(atual) {
     h('button', { type: 'button', 'aria-pressed': String(atual === 'consultorias'), onclick: () => { if (atual !== 'consultorias') go('consultorias'); } }, 'Consultorias' + (n ? ` (${n})` : '')));
 }
 
-// ---------- Detalhe: no estilo da tela do carro. Esquerda: cliente e situação; direita: os carros de opção em sanfona ----------
+// ---------- Detalhe: no estilo da tela do carro. Esquerda: cliente e situação; direita: os carros de opção em cartões que abrem ao tocar ----------
 const pessoaCons = (p, vazio) => {
   if (!RG.nomeProprietario(p)) return h('span', { class: 'muted small' }, vazio);
   const w = linkWhats(p.telefone);
@@ -112,7 +112,7 @@ const pessoaCons = (p, vazio) => {
 };
 const nomeOpcao = (o, i) => [nomeCarroCons(o.carro), o.carro && o.carro.ano].filter(Boolean).join(' ') || `Opção ${i + 1}`;
 // Painel de um carro de opção: fotos, mensagem para o cliente, fornecedor e o botão "Cliente comprou este carro"
-function painelOpcao(x, o, i) {
+function painelOpcao(x, o, i, semBotoes) {
   const c = o.carro || {}, midia = midiaDoCarro(c), nome = nomeCarroCons(c) || 'Carro sem nome', fotos = c.fotos || [];
   const fechada = x.status === 'fechada', comprou = fechada && opcaoEscolhida(x) === o;
   const kv = (k, v) => v == null || v === '' ? null : [h('dt', null, k), h('dd', null, v)];
@@ -123,12 +123,12 @@ function painelOpcao(x, o, i) {
       : h('button', { type: 'button', class: 'photo', 'aria-label': m.rotulo, onclick: () => verMidia(midia, j + 1, nome) }, h('img', { src: m.url, alt: m.rotulo, loading: 'lazy' })))) : null,
     h('div', { class: 'field' }, h('label', null, 'Mensagem para o cliente'),
       h('pre', { class: 'textbox', style: 'white-space:pre-wrap;margin:0;font-family:inherit;font-size:inherit' }, textoOpcaoCons(c))),
-    h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
+    semBotoes ? null : h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
     midia.length ? h('button', { class: 'btn block', onclick: () => escolherMidia(c) }, `Baixar fotos e vídeos (${midia.length})`) : null,
     h('dl', { class: 'kv' }, kv('Valor', parseNum(c.valor) != null ? fmtR(c.valor) : null), kv('FIPE', parseNum(c.fipe) != null ? fmtR(c.fipe) : null),
       kv('Placa (interna)', c.placa ? RG.formatarPlaca(c.placa) : null), kv('Observações', c.obs)),
     h('div', { class: 'stack', style: 'gap:4px' }, h('b', { class: 'small' }, 'Fornecedor'), pessoaCons(fornecedorDaOpcao(o), 'não informado')),
-    consAberta(x) ? h('div', { class: 'stack', style: 'gap:6px' },
+    !semBotoes && consAberta(x) ? h('div', { class: 'stack', style: 'gap:6px' },
       h('button', { class: 'btn accent block', onclick: () => concluirCons(x, o) }, 'Cliente comprou este carro'),
       h('div', { class: 'muted small' }, 'Marca a consultoria como concluída com este carro. Depois você informa os dados da conclusão, como numa venda.')) : null);
 }
@@ -166,20 +166,23 @@ function vConsultoria() {
       try { await salvarCons(x._id, { deletadoEm: nowISO() }); toast('Consultoria apagada'); go('consultorias', {}, { replace: true }); } catch (e) { toast(dbErro(e)); }
     } }, 'Apagar')].filter(Boolean);
 
-  // Carros de opção em sanfona: cada um fica resumido (foto, nome, ano, km e valor) e abre ao tocar, um de cada vez
-  const lista = h('div', { class: 'stack', style: 'gap:10px' });
+  // Carros de opção: cartões como os do Repasse, com "Copiar texto" e "Cliente comprou" à mão; tocar no cartão abre os detalhes (um de cada vez)
+  const lista = h('div', { class: 'stack', style: 'gap:12px' });
   const desenhaLista = () => fill(lista, ops.map((o, i) => {
     const oc = o.carro || {}, aberto = o === atual, comprou = fechada && o === esc;
-    return h('div', { class: 'sanfona', 'data-aberta': String(aberto) },
-      h('button', { type: 'button', class: 'car', 'aria-expanded': String(aberto), onclick: () => { atual = aberto ? null : o; S.abaCons[x._id] = atual ? o.id : '-'; desenhaLista(); } },
+    return h('div', { class: 'car-card cons-op', 'data-aberta': String(aberto) },
+      h('button', { type: 'button', class: 'car', 'aria-expanded': String(aberto), title: aberto ? 'Fechar detalhes' : 'Ver detalhes e fotos', onclick: () => { atual = aberto ? null : o; S.abaCons[x._id] = atual ? o.id : '-'; desenhaLista(); } },
         thumbFor(oc),
         h('div', { style: 'min-width:0' },
           h('div', { class: 'name' }, [nomeOpcao(o, i), oc.versao].filter(Boolean).join(' ')),
           h('div', { class: 'sub' }, [oc.ano, parseNum(oc.km) != null ? fmtN(oc.km) + ' km' : '', oc.cambio, oc.cor].filter(Boolean).join(' · ') || 'sem detalhes'),
           h('div', { class: 'price' }, parseNum(oc.valor) ? fmtR(oc.valor) : 'Sem valor'),
-          comprou ? h('div', { class: 'chips' }, h('span', { class: 'chip good' }, 'Cliente comprou')) : null),
-        h('span', { class: 'seta', 'aria-hidden': 'true' }, '▾')),
-      aberto ? h('div', { class: 'corpo' }, painelOpcao(x, o, i)) : null);
+          h('div', { class: 'chips' }, comprou ? h('span', { class: 'chip good' }, 'Cliente comprou') : null,
+            h('span', { class: 'chip' }, aberto ? 'Fechar detalhes ▴' : 'Ver detalhes ▾')))),
+      aberto ? h('div', { class: 'corpo' }, painelOpcao(x, o, i, true)) : null,
+      h('div', { class: 'botoes-op' },
+        h('button', { class: 'btn primary quick', onclick: () => copyText(textoOpcaoCons(oc), 'Texto') }, 'Copiar texto'),
+        aberta ? h('button', { class: 'btn accent quick', onclick: () => concluirCons(x, o) }, 'Cliente comprou') : null));
   }));
   desenhaLista();
 
