@@ -248,10 +248,21 @@ function vForm() {
         return mini;
       })), ids => { c.videos = ids; renderVideos(); }) :
         h('div', { class: 'muted small' }, `Até ${MAX_VIDEOS} vídeos de até ${MAX_VIDEO_MB} MB cada (cerca de 1 minuto em 1080p no iPhone). Toque no vídeo para assistir; arraste para mudar a ordem.`),
+      h('div', { class: 'notice info small' }, h('b', null, 'Qualidade original no iPhone: '), 'escolhendo pela galeria (Fototeca), o próprio iPhone pode comprimir o vídeo antes de enviar. Para ir igualzinho ao do celular: na galeria, toque em Compartilhar → Salvar em Arquivos; aqui, toque em + Adicionar vídeo → Escolher Arquivo. O app não mexe no vídeo: quem baixa recebe o mesmo arquivo.'),
       D.videoMsg ? h('div', { class: 'notice ' + D.videoMsg.t }, D.videoMsg.m) : null);
   };
+  // Resolução do vídeo (para conferir se chegou na qualidade do celular)
+  const resolucaoVideo = f => new Promise(res => {
+    const v = document.createElement('video'), url = URL.createObjectURL(f);
+    let feito = false;
+    const fim = r => { if (feito) return; feito = true; URL.revokeObjectURL(url); res(r); };
+    v.preload = 'metadata'; v.muted = true;
+    v.onloadedmetadata = () => fim(v.videoWidth ? `${Math.max(v.videoWidth, v.videoHeight)}×${Math.min(v.videoWidth, v.videoHeight)}` : '');
+    v.onerror = () => fim(''); setTimeout(() => fim(''), 5000); v.src = url;
+  });
   async function enviarVideos(files) {
     const vs = c.videos || (c.videos = []);
+    const enviados = [];
     const livres = MAX_VIDEOS - vs.length;
     const lote = files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, livres);
     const grandes = lote.filter(f => f.size > MAX_VIDEO_MB * 1048576);
@@ -265,6 +276,8 @@ function vForm() {
         const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
         const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }));
         vs.push(r.id); D.novosVideos.push(r.id);
+        const res = await resolucaoVideo(ok[i]);
+        enviados.push([res, (ok[i].size / 1048576).toFixed(1).replace('.', ',') + ' MB'].filter(Boolean).join(', '));
         // imagens (1 por segundo) e transcrição para a IA usar nos textos; se falhar, a IA gera depois, na hora do texto
         try {
           const m = await prepararVideoParaIA(ok[i], msg => { D.videoMsg = { t: 'info', m: `Vídeo ${i + 1} de ${ok.length}: ${msg}` }; renderVideos(); });
@@ -282,7 +295,7 @@ function vForm() {
     const avisos = [];
     if (grandes.length) avisos.push(`${grandes.length} ${grandes.length === 1 ? 'vídeo passou' : 'vídeos passaram'} de ${MAX_VIDEO_MB} MB e ficou de fora. Grave mais curto ou em 1080p.`);
     if (files.length > livres) avisos.push(`Limite de ${MAX_VIDEOS} vídeos por carro.`);
-    D.videoMsg = avisos.length ? { t: 'warn', m: (ok.length ? 'Vídeos enviados. ' : '') + avisos.join(' ') } : ok.length ? { t: 'good', m: 'Vídeo enviado. Lembre de salvar o carro.' } : null;
+    D.videoMsg = avisos.length ? { t: 'warn', m: (ok.length ? 'Vídeos enviados. ' : '') + avisos.join(' ') } : ok.length ? { t: 'good', m: `${ok.length === 1 ? 'Vídeo enviado exatamente como chegou' : 'Vídeos enviados exatamente como chegaram'} (${enviados.join('; ')}). Confira se bate com o vídeo no celular. Lembre de salvar o carro.` } : null;
     renderVideos();
   }
   renderVideos();
