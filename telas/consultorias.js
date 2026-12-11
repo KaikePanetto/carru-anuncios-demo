@@ -103,7 +103,7 @@ function abaLoja(atual) {
     h('button', { type: 'button', 'aria-pressed': String(atual === 'consultorias'), onclick: () => { if (atual !== 'consultorias') go('consultorias'); } }, 'Consultorias' + (n ? ` (${n})` : '')));
 }
 
-// ---------- Detalhe: no estilo da tela do carro. Esquerda: cliente e situação; direita: os carros de opção em abas ----------
+// ---------- Detalhe: no estilo da tela do carro. Esquerda: cliente e situação; direita: os carros de opção em sanfona ----------
 const pessoaCons = (p, vazio) => {
   if (!RG.nomeProprietario(p)) return h('span', { class: 'muted small' }, vazio);
   const w = linkWhats(p.telefone);
@@ -121,8 +121,6 @@ function painelOpcao(x, o, i) {
     fotos.length ? h('img', { class: 'hero-photo', src: blobUrl(fotos[0]), alt: nome, onclick: () => verMidia(midia, 0, nome) }) : null,
     midia.length > 1 ? h('div', { class: 'photos' }, midia.slice(1).map((m, j) => m.tipo === 'video' ? miniVideo(m.id, m.rotulo, () => verMidia(midia, j + 1, nome))
       : h('button', { type: 'button', class: 'photo', 'aria-label': m.rotulo, onclick: () => verMidia(midia, j + 1, nome) }, h('img', { src: m.url, alt: m.rotulo, loading: 'lazy' })))) : null,
-    h('div', null, h('h2', { style: 'margin:0' }, [nome, c.versao].filter(Boolean).join(' ')),
-      h('div', { class: 'muted' }, [c.ano, parseNum(c.km) != null ? fmtN(c.km) + ' km' : '', c.cambio, c.combustivel, c.cor].filter(Boolean).join(' · '))),
     h('div', { class: 'field' }, h('label', null, 'Mensagem para o cliente'),
       h('pre', { class: 'textbox', style: 'white-space:pre-wrap;margin:0;font-family:inherit;font-size:inherit' }, textoOpcaoCons(c))),
     h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
@@ -143,7 +141,8 @@ function vConsultoria() {
   const mudarStatus = async (novo, texto) => { try { await salvarCons(x._id, { status: novo, historico: (x.historico || []).concat({ em: nowISO(), texto: texto || 'Situação: ' + RG.STATUS_CONSULTORIA[novo] }).slice(-100) }); render(); } catch (e) { toast(dbErro(e)); } };
   // aba do carro aberto (fica guardada por consultoria; concluída abre no carro comprado)
   S.abaCons = S.abaCons || {};
-  let atual = ops.find(o => o.id === S.abaCons[x._id]) || esc || ops[0] || null;
+  // começa tudo fechado; lembra o carro aberto nesta consultoria
+  let atual = ops.find(o => o.id === S.abaCons[x._id]) || null;
   const c = (esc && esc.carro) || x.carro || {};
   const lucro = RG.lucroDaVenda({ comissao: RG.comissaoDaConsultoria(x), gastos: x.gastos });
   const wa = cl && linkWhats(cl.telefone);
@@ -167,15 +166,22 @@ function vConsultoria() {
       try { await salvarCons(x._id, { deletadoEm: nowISO() }); toast('Consultoria apagada'); go('consultorias', {}, { replace: true }); } catch (e) { toast(dbErro(e)); }
     } }, 'Apagar')].filter(Boolean);
 
-  const painel = h('div', { class: 'stack' });
-  const desenhaPainel = () => fill(painel, atual ? painelOpcao(x, atual, ops.indexOf(atual)) : h('div', { class: 'empty' }, h('h2', null, 'Nenhum carro ainda'),
-    h('p', null, 'Quando achar um carro para o cliente, toque em "+ Adicionar carro": cadastre, escreva como ele está e coloque as fotos. Cada carro é uma opção; dá para cadastrar várias.')));
-  const abas = h('div', { class: 'tabs', role: 'tablist' });
-  const desenhaAbas = () => fill(abas, ops.map((o, i) => h('button', { role: 'tab', 'aria-selected': String(o === atual), onclick: () => { atual = o; S.abaCons[x._id] = o.id; desenhaAbas(); desenhaPainel(); desenhaBarra(); } },
-    (fechada && o === esc ? '✓ ' : '') + nomeOpcao(o, i))));
-  const barra = h('div', { class: 'copybar' });
-  const desenhaBarra = () => { if (atual) fill(barra, h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(atual.carro || {}), 'Texto') }, 'Copiar texto')); barra.style.display = atual ? '' : 'none'; };
-  desenhaAbas(); desenhaPainel(); desenhaBarra();
+  // Carros de opção em sanfona: cada um fica resumido (foto, nome, ano, km e valor) e abre ao tocar, um de cada vez
+  const lista = h('div', { class: 'stack', style: 'gap:10px' });
+  const desenhaLista = () => fill(lista, ops.map((o, i) => {
+    const oc = o.carro || {}, aberto = o === atual, comprou = fechada && o === esc;
+    return h('div', { class: 'sanfona', 'data-aberta': String(aberto) },
+      h('button', { type: 'button', class: 'car', 'aria-expanded': String(aberto), onclick: () => { atual = aberto ? null : o; S.abaCons[x._id] = atual ? o.id : '-'; desenhaLista(); } },
+        thumbFor(oc),
+        h('div', { style: 'min-width:0' },
+          h('div', { class: 'name' }, [nomeOpcao(o, i), oc.versao].filter(Boolean).join(' ')),
+          h('div', { class: 'sub' }, [oc.ano, parseNum(oc.km) != null ? fmtN(oc.km) + ' km' : '', oc.cambio, oc.cor].filter(Boolean).join(' · ') || 'sem detalhes'),
+          h('div', { class: 'price' }, parseNum(oc.valor) ? fmtR(oc.valor) : 'Sem valor'),
+          comprou ? h('div', { class: 'chips' }, h('span', { class: 'chip good' }, 'Cliente comprou')) : null),
+        h('span', { class: 'seta', 'aria-hidden': 'true' }, '▾')),
+      aberto ? h('div', { class: 'corpo' }, painelOpcao(x, o, i)) : null);
+  }));
+  desenhaLista();
 
   return h('div', { class: 'stack' },
     h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('consultorias') }, '← Consultorias'),
@@ -220,9 +226,7 @@ function vConsultoria() {
       h('div', { class: 'card stack' },
         h('div', { class: 'spread' }, h('h3', null, ops.length > 1 ? `Carros para o cliente (${ops.length})` : 'Carro para o cliente'),
           fechada ? null : h('button', { class: 'btn', onclick: () => abrirFormCons(x, { novaOpcao: true }) }, '+ Adicionar carro')),
-        ops.length > 1 ? abas : null,
-        painel)),
-    barra);
+        ops.length ? lista : h('div', { class: 'muted small' }, 'Nenhum carro ainda. Quando achar um carro para o cliente, toque em "+ Adicionar carro": cadastre, escreva como ele está e coloque as fotos. Cada carro é uma opção; dá para cadastrar várias.'))));
 }
 
 // ---------- Concluir: o cliente comprou um dos carros de opção ----------

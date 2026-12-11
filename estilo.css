@@ -374,3 +374,13 @@ label.check input { margin-top: 3px; width: 18px; height: 18px; flex: none }
 
 /* Proteção: nenhum elemento pode deixar a página mais larga que a tela do celular */
 html, body { max-width: 100%; overflow-x: clip }
+
+/* Consultoria: carros de opção em sanfona (resumidos, abrem ao tocar) */
+.sanfona { border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); overflow: hidden }
+.sanfona > .car { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; padding: 10px; gap: 12px }
+.sanfona > .car .thumb { width: 64px; height: 64px; font-size: 1rem }
+.sanfona > .car .price { font-size: 1.05rem }
+.sanfona .seta { font-size: 1.3rem; color: var(--muted); transition: transform .2s }
+.sanfona[data-aberta="true"] .seta { transform: rotate(180deg) }
+.sanfona[data-aberta="true"] { border-color: var(--brand) }
+.sanfona .corpo { border-top: 1px solid var(--line); padding: 12px }
