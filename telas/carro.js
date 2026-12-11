@@ -231,8 +231,9 @@ function vCarro() {
           c.status === 'vendido' && RG.num(c.comissaoRecebida) != null ? [h('dt', null, 'Para onde foi'), h('dd', null, textoDestinosR(c.comissaoDestinos) || 'não informado')] : null,
           !isLoja && c.estadoGeral ? [h('dt', null, 'Estado geral'), h('dd', null, ESTADOS[c.estadoGeral])] : null,
           c.placa ? [h('dt', null, 'Placa'), h('dd', null, RG.formatarPlaca(c.placa))] : null),
-        h('div', { class: 'actions grid n' + (2 + ((c.status || 'disponivel') !== 'vendido' ? 1 : 0) + (S.admin ? 1 : 0)) },
+        h('div', { class: 'actions grid n' + (3 + ((c.status || 'disponivel') !== 'vendido' ? 1 : 0) + (S.admin ? 1 : 0)) },
           h('button', { class: 'btn', onclick: () => editarCarro(c._id) }, 'Editar'),
+          h('button', { class: 'btn', onclick: () => editarObsInterna(c) }, String(c.obsInterna || '').trim() ? 'Editar observação' : 'Observação'),
           (c.status || 'disponivel') !== 'vendido' ? h('button', { class: 'btn', onclick: () => setStatus('vendido') }, 'Vendido') : h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Disponível'),
           (c.status || 'disponivel') === 'disponivel' ? h('button', { class: 'btn', onclick: () => setStatus('reservado') }, 'Reservar')
             : c.status === 'reservado' ? h('button', { class: 'btn', onclick: () => setStatus('disponivel') }, 'Tirar reserva') : null,
@@ -254,6 +255,22 @@ function vCarro() {
         panel)),
     copyMain && copyMain.txt ? h('div', { class: 'copybar' },
       h('button', { class: 'btn primary block', onclick: () => { copyText(copyMain.txt, copyMain.label); registrarCopia(c); } }, copyMain.btn)) : null);
+}
+// Observação interna direto na tela do carro (sem abrir o formulário). Nunca vai para os anúncios.
+function editarObsInterna(c) {
+  const txt = h('textarea', { id: 'obs-interna-rapida', style: 'min-height:110px', placeholder: 'Ex.: chave reserva na gaveta; trocar pneu antes de entregar' });
+  txt.value = c.obsInterna || '';
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } },
+    h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Observação interna', onsubmit: async e => {
+      e.preventDefault();
+      const novo = txt.value.trim();
+      try { await atualizar(c._id, { obsInterna: novo }); ov.remove(); toast(novo ? 'Observação salva.' : 'Observação removida.'); render(); } catch (err) { toast(dbErro(err)); }
+    } },
+      h('h2', null, 'Observação interna'),
+      h('p', { class: 'muted small', style: 'margin:0' }, 'Visível só aqui no sistema. Não aparece nos anúncios.'),
+      h('div', { class: 'field' }, h('label', { for: 'obs-interna-rapida' }, 'Observação'), txt),
+      h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: () => ov.remove() }, 'Cancelar'), h('button', { type: 'submit', class: 'btn primary' }, 'Salvar'))));
+  document.body.append(ov); txt.focus();
 }
 // Comprador do carro vendido (mesmo cadastro de pessoas e empresas): mostra, adiciona ou troca
 function blocoCompradorCarro(c) {

@@ -49,8 +49,6 @@ async function registrarMovCons(tipo, cs, extra = {}) {
 const chipStatusCons = st => h('span', { class: 'chip' + (st === 'fechada' ? ' good' : st === 'desistiu' ? ' bad' : '') }, RG.STATUS_CONSULTORIA[st || 'procurando'] || st);
 
 // ---------- Lista: cartões no estilo dos carros, com os dados do cliente ----------
-const iniciaisCons = nome => (String(nome || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('') || '?').toUpperCase();
-const avatarCons = x => h('div', { class: 'thumb', 'aria-hidden': 'true' }, iniciaisCons(RG.nomeProprietario(clienteDaCons(x))));
 const textoOpcoes = n => `${n} ${n === 1 ? 'carro' : 'carros'} de opção`;
 function chipsCons(x) {
   const out = [chipStatusCons(x.status)], n = opcoesDaCons(x).length;
@@ -61,9 +59,8 @@ function chipsCons(x) {
 function cardCons(x) {
   const cl = clienteDaCons(x), esc = x.status === 'fechada' ? opcaoEscolhida(x) : null, c = esc ? esc.carro || {} : null;
   const wa = cl && linkWhats(cl.telefone);
-  return h('div', { class: 'car-card' },
-    h('button', { class: 'car', onclick: () => go('consultoria', { consId: x._id }) },
-      avatarCons(x),
+  return h('div', { class: 'car-card cons-card', 'data-status': x.status || 'procurando' },
+    h('button', { class: 'car cons-cli', onclick: () => go('consultoria', { consId: x._id }) },
       h('div', { style: 'min-width:0' },
         h('div', { class: 'name' }, RG.nomeProprietario(cl) || 'Cliente sem nome'),
         h('div', { class: 'sub' }, c ? 'Comprou: ' + ([nomeCarroCons(c), c.ano].filter(Boolean).join(' ') || 'carro') : 'Procura: ' + (x.procura || 'não informado')),
@@ -126,7 +123,7 @@ function painelOpcao(x, o, i, semBotoes) {
     semBotoes ? null : h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
     midia.length ? h('button', { class: 'btn block', onclick: () => escolherMidia(c) }, `Baixar fotos e vídeos (${midia.length})`) : null,
     h('dl', { class: 'kv' }, kv('Valor', parseNum(c.valor) != null ? fmtR(c.valor) : null), kv('FIPE', parseNum(c.fipe) != null ? fmtR(c.fipe) : null),
-      kv('Placa (interna)', c.placa ? RG.formatarPlaca(c.placa) : null), kv('Observações', c.obs)),
+      kv('Placa', c.placa ? RG.formatarPlaca(c.placa) : null), kv('Observações', c.obs)),
     h('div', { class: 'stack', style: 'gap:4px' }, h('b', { class: 'small' }, 'Fornecedor'), pessoaCons(fornecedorDaOpcao(o), 'não informado')),
     !semBotoes && consAberta(x) ? h('div', { class: 'stack', style: 'gap:6px' },
       h('button', { class: 'btn accent block', onclick: () => concluirCons(x, o) }, 'Cliente comprou este carro'),
@@ -190,7 +187,7 @@ function vConsultoria() {
     h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('consultorias') }, '← Consultorias'),
     h('div', { class: 'split' },
       h('div', { class: 'stack' },
-        h('div', { class: 'car', style: 'cursor:default' }, avatarCons(x),
+        h('div', { class: 'car cons-cli', style: 'cursor:default' },
           h('div', { style: 'min-width:0' },
             h('div', { class: 'muted small' }, 'Consultoria' + (x.criadoEm ? ' · aberta em ' + new Date(x.criadoEm).toLocaleDateString('pt-BR') : '')),
             h('h1', { style: 'margin:0' }, RG.nomeProprietario(cl) || 'Cliente sem nome'),
@@ -391,7 +388,7 @@ function vConsultoriaForm() {
     : o.select ? h('select', { id, onchange: e => { obj[k] = e.target.value; } }, h('option', { value: '' }, '—'), o.select.map(v => h('option', { value: v, selected: obj[k] === v ? 'selected' : null }, v)))
     : h('input', { id, type: o.tel ? 'tel' : 'text', inputmode: o.num ? 'numeric' : o.tel ? 'tel' : null, autocomplete: 'off', placeholder: o.ph || '', value: obj[k] == null ? '' : (o.num ? fmtN(obj[k]) : obj[k]),
         oninput: e => { obj[k] = o.num ? parseNum(e.target.value) : e.target.value; },
-        onblur: e => { if (o.num && obj[k] != null) e.target.value = fmtN(obj[k]); if (o.tel && obj[k]) { obj[k] = RG.formatarTelefone(obj[k]); e.target.value = obj[k]; } } }),
+        onblur: e => { if (o.num && obj[k] != null) e.target.value = fmtN(obj[k]); if (o.tel && obj[k]) { obj[k] = RG.formatarTelefone(obj[k]); e.target.value = obj[k]; } if (o.placa && obj[k]) { obj[k] = RG.formatarPlaca(obj[k]); e.target.value = obj[k]; } } }),
     o.dica ? h('div', { class: 'muted small' }, o.dica) : null); };
   // Cliente: só pessoa física (escolher do cadastro ou digitar)
   const pfs = listaDonos().filter(p => p.tipo !== 'PJ');
@@ -469,7 +466,7 @@ function vConsultoriaForm() {
         inp(c, 'ano', 'Ano', { id: p + 'ano', ph: '2020 ou 2019/20' }), inp(c, 'km', 'KM', { id: p + 'km', num: true, ph: '60.000' }), inp(c, 'cor', 'Cor', { id: p + 'cor' }),
         inp(c, 'cambio', 'Câmbio', { id: p + 'cambio', select: CAMBIOS }), inp(c, 'combustivel', 'Combustível', { id: p + 'combustivel', select: COMBUST }),
         inp(c, 'valor', 'Valor (R$)', { id: p + 'valor', num: true, ph: '115.000' }), inp(c, 'fipe', 'FIPE (R$)', { id: p + 'fipe', num: true, ph: '118.000' }),
-        inp(c, 'placa', 'Placa (interna)', { id: p + 'placa', ph: 'ABC1D23' })),
+        inp(c, 'placa', 'Placa', { id: p + 'placa', ph: 'ABC1D23', placa: true, dica: 'Só para controle. Não vai na mensagem ao cliente.' })),
       h('div', { class: 'field' }, h('label', { for: p + 'texto' }, 'Como o carro está'), ta,
         h('div', { class: 'muted small' }, 'Descreva o estado do carro. A mensagem ao cliente segue o modelo do repasse, com FIPE e valor no final.')),
       h('div', { class: 'actions' }, btIA), iaMsg,
