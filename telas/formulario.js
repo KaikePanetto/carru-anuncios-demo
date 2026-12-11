@@ -258,13 +258,9 @@ function vForm() {
           } }, '✕')));
         return mini;
       })), ids => { c.videos = ids; renderVideos(); }) :
-        h('div', { class: 'muted small' }, `Até ${MAX_VIDEOS} vídeos. Vídeos com mais de ${MAX_VIDEO_MB} MB são diminuídos aqui mesmo antes de enviar. Toque no vídeo para assistir; arraste para mudar a ordem.`),
-      h('div', { class: 'notice info small' }, h('b', null, 'Qualidade original no iPhone: '), 'escolhendo pela galeria (Fototeca), o próprio iPhone pode comprimir o vídeo antes de enviar. Para ir igualzinho ao do celular: na galeria, toque em Compartilhar → Salvar em Arquivos; aqui, toque em + Adicionar vídeo → Escolher Arquivo. Até 50 MB o app não mexe no vídeo: quem baixa recebe o mesmo arquivo. Acima disso, o app diminui o tamanho antes de enviar (o vídeo continua inteiro, num arquivo só).'),
-      D.videoMsg ? h('div', { class: 'notice ' + D.videoMsg.t }, D.videoMsg.m,
-        D.videoMsg.botao && (D.videosGrandes || []).length ? h('div', { style: 'margin-top:8px' }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
-          const fs = D.videosGrandes; D.videosGrandes = null;
-          enviarVideos(fs, prepararReducaoVideo(fs.find(f => f.size > MAX_VIDEO_MB * 1048576) || fs[0]));   // começa dentro do toque (iPhone)
-        } }, 'Diminuir e enviar')) : null) : null);
+        h('div', { class: 'muted small' }, `Até ${MAX_VIDEOS} vídeos, de qualquer tamanho, sempre na qualidade original. Vídeo grande demora mais para enviar e ocupa mais espaço. Toque no vídeo para assistir; arraste para mudar a ordem.`),
+      h('div', { class: 'notice info small' }, h('b', null, 'Qualidade original no iPhone: '), 'escolhendo pela galeria (Fototeca), o próprio iPhone pode comprimir o vídeo antes de enviar. Para ir igualzinho ao do celular: na galeria, toque em Compartilhar → Salvar em Arquivos; aqui, toque em + Adicionar vídeo → Escolher Arquivo. O app não mexe no vídeo: quem assiste ou baixa recebe o mesmo arquivo, de qualquer tamanho.'),
+      D.videoMsg ? h('div', { class: 'notice ' + D.videoMsg.t }, D.videoMsg.m) : null);
   };
   // Resolução do vídeo (para conferir se chegou na qualidade do celular)
   const resolucaoVideo = f => new Promise(res => {
@@ -275,35 +271,21 @@ function vForm() {
     v.onloadedmetadata = () => fim(v.videoWidth ? `${Math.max(v.videoWidth, v.videoHeight)}×${Math.min(v.videoWidth, v.videoHeight)}` : '');
     v.onerror = () => fim(''); setTimeout(() => fim(''), 5000); v.src = url;
   });
-  async function enviarVideos(files, prep) {
+  async function enviarVideos(files) {
     const vs = c.videos || (c.videos = []);
     const enviados = [];
     const livres = MAX_VIDEOS - vs.length;
     const lote = files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, livres);
-    const LIM = MAX_VIDEO_MB * 1048576;
-    const grandes = prep ? [] : lote.filter(f => f.size > LIM);
-    const ok = prep ? lote : lote.filter(f => f.size <= LIM);
-    let reduzidos = 0;
+    const ok = lote;   // sem limite de tamanho: acima de 50 MB o vídeo sobe em partes (backend.js)
     D.novosVideos = D.novosVideos || [];
     D.enviandoVideo = true;
     for (let i = 0; i < ok.length; i++) {
-      if (ok[i].size > LIM) {
-        const orig = (ok[i].size / 1048576).toFixed(0);
-        try {
-          ok[i] = await reduzirVideo(prep, ok[i], pct => { D.videoMsg = { t: 'info', m: `Diminuindo o vídeo ${i + 1} de ${ok.length} (${orig} MB): ${pct}%. Leva o tempo do vídeo. Deixe a tela aberta e o app na frente...` }; renderVideos(); }, LIM);
-          reduzidos++;
-        } catch (e) {
-          encerrarReducaoVideo(prep); D.enviandoVideo = false;
-          D.videosGrandes = e && (e.code === 'longo' || e.code === 'ilegivel') ? ok.slice(i + 1) : e && e.code === 'sem_suporte' ? null : ok.slice(i);
-          D.videoMsg = { t: 'bad', m: msgReducaoVideo(e), botao: true };
-          renderVideos(); return;
-        }
-      }
       const mb = (ok[i].size / 1048576).toFixed(0);
       D.videoMsg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB). Não feche esta tela...` }; renderVideos();
+      const partes = (p, n) => { D.videoMsg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB, parte ${p} de ${n}). Não feche esta tela...` }; renderVideos(); };
       try {
         const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
-        const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }));
+        const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), partes);
         vs.push(r.id); D.novosVideos.push(r.id);
         const res = await resolucaoVideo(ok[i]);
         enviados.push([res, (ok[i].size / 1048576).toFixed(1).replace('.', ',') + ' MB'].filter(Boolean).join(', '));
@@ -314,20 +296,16 @@ function vForm() {
         } catch {}
       } catch (e) {
         const code = e && e.code;
-        D.enviandoVideo = false; encerrarReducaoVideo(prep);
+        D.enviandoVideo = false;
         D.videoMsg = { t: 'bad', m: code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase. Rode de novo o supabase/setup.sql (veja docs/INSTALACAO.md).'
-          : code === 'quota_or_state' ? `O vídeo passou do limite (${MAX_VIDEO_MB} MB) ou o espaço acabou. Tente um vídeo menor.` : 'Não consegui enviar o vídeo. Confira a internet e tente de novo.' };
+          : code === 'quota_or_state' ? 'O espaço para fotos e vídeos acabou. Libere espaço em Configurações (apague vídeos de carros vendidos).' : 'Não consegui enviar o vídeo. Confira a internet e tente de novo.' };
         renderVideos(); return;
       }
     }
-    D.enviandoVideo = false; encerrarReducaoVideo(prep);
+    D.enviandoVideo = false;
     const avisos = [];
-    if (grandes.length) {
-      D.videosGrandes = grandes;
-      avisos.push(`${grandes.length === 1 ? 'Um vídeo tem' : grandes.length + ' vídeos têm'} mais de ${MAX_VIDEO_MB} MB. Toque em "Diminuir e enviar": o app diminui o tamanho aqui mesmo, sem cortar o vídeo (leva o tempo do vídeo; deixe a tela aberta).`);
-    }
     if (files.length > livres) avisos.push(`Limite de ${MAX_VIDEOS} vídeos por carro.`);
-    D.videoMsg = avisos.length ? { t: 'info', m: (ok.length ? 'Vídeos enviados. ' : '') + avisos.join(' '), botao: grandes.length > 0 } : ok.length ? { t: 'good', m: reduzidos ? `${ok.length === 1 ? 'Vídeo enviado' : 'Vídeos enviados'} (${enviados.join('; ')}). ${reduzidos === 1 ? 'Um foi diminuído' : reduzidos + ' foram diminuídos'} para caber no limite de ${MAX_VIDEO_MB} MB. Lembre de salvar o carro.` : `${ok.length === 1 ? 'Vídeo enviado exatamente como chegou' : 'Vídeos enviados exatamente como chegaram'} (${enviados.join('; ')}). Confira se bate com o vídeo no celular. Lembre de salvar o carro.` } : null;
+    D.videoMsg = avisos.length ? { t: 'warn', m: (ok.length ? 'Vídeos enviados. ' : '') + avisos.join(' ') } : ok.length ? { t: 'good', m: `${ok.length === 1 ? 'Vídeo enviado exatamente como chegou' : 'Vídeos enviados exatamente como chegaram'} (${enviados.join('; ')}). Confira se bate com o vídeo no celular. Lembre de salvar o carro.` } : null;
     renderVideos();
   }
   renderVideos();

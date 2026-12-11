@@ -387,6 +387,3 @@ html, body { max-width: 100%; overflow-x: clip }
 .car-card.cons-card[data-status="fechada"] { border-left-color: var(--good, #2e9b5f) }
 .car-card.cons-card[data-status="desistiu"] { border-left-color: var(--muted) }
 .car.cons-cli { grid-template-columns: minmax(0, 1fr) }
-
-/* Vídeo tocando enquanto o app diminui o tamanho */
-.video-reduzindo { position: fixed; right: 12px; bottom: 96px; width: 120px; max-height: 200px; border-radius: 10px; z-index: 60; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,.35); background: #000 }
