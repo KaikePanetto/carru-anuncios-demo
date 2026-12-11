@@ -107,7 +107,8 @@
     async uploadOriginal(file) { const id = novoId() + '.jpg'; videosDemo['o:' + id] = file; return { id }; },
     async baixarOriginal(id) { const b = videosDemo['o:' + id]; if (!b) throw new Error('sem original'); return b; },
     async deleteOriginal(id) { delete videosDemo['o:' + id]; return { deleted: true }; },
-    async list() { return { assets: [], usage: {} }; }
+    // Na demonstração o espaço é fictício
+    async list() { return { assets: [], usage: { bytes: 318767104, maxBytes: 1073741824, porPasta: { fotos: 41943040, videos: 199229440, originais: 77594624 } } }; }
   };
 
   window.CARRU_EMAIL = () => 'demonstracao@carru.app';

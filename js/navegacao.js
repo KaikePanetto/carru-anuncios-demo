@@ -74,6 +74,13 @@ function render() {
   if (!S.loaded && S.db) { app.append(h('p', { class: 'loading' }, S.stale ? 'O banco está demorando para responder. Verifique a internet.' : 'Carregando o estoque...')); return; }
   const v = TELAS[S.view] || TELAS.estoque;   // telas registradas pelos arquivos em telas/
   if (!S.db) app.append(h('div', { class: 'notice warn', style: 'margin-bottom:12px' }, 'Sem conexão com o banco de dados: nada será salvo. Verifique a internet.'));
+  // Aviso de espaço de fotos e vídeos acima de 80% (confere no máximo a cada 10 minutos)
+  if (S.view === 'estoque' && S.admin && typeof carregarEspaco === 'function') {
+    if (!S.espaco || Date.now() - S.espaco.em > 600000) carregarEspaco().then(() => { if (espacoCheio() && S.view === 'estoque') render(); });
+    if (espacoCheio()) app.append(h('div', { class: 'notice warn spread', style: 'margin-bottom:12px' },
+      h('span', null, h('b', null, `Espaço de fotos e vídeos em ${Math.round(S.espaco.bytes / S.espaco.maxBytes * 100)}%.`), ' Libere espaço antes que os envios parem.'),
+      h('button', { class: 'btn', onclick: () => go('config') }, 'Ver espaço')));
+  }
   // Aviso no estoque quando o relatório automático do mês que passou fica pronto
   if (S.view === 'estoque') {
     const id = 'mensal-' + RG.mesAnterior(RG.chaveMes(nowISO())), rel = S.relatorios.get(id);

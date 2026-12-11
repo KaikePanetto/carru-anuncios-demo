@@ -11,8 +11,8 @@ function vConfig() {
     hint ? h('div', { class: 'muted small' }, hint) : null);
   const ativos = [...S.cars.values()].filter(ativo);
   const nFotos = ativos.reduce((a, c) => a + (c.fotos || []).length, 0);
-  const uso = h('div', { class: 'muted small' }, `${ativos.length} carros no estoque · ${nFotos} fotos`);
-  if (S.assets && S.admin) S.assets.list().then(r => { const u = r.usage; if (u && u.maxBytes) uso.textContent += ` · ${(u.bytes / 1048576).toFixed(0)} MB de ${(u.maxBytes / 1048576).toFixed(0)} MB usados em fotos`; }).catch(() => {});
+  const uso = h('div', { class: 'stack' }, h('div', { class: 'muted small' }, `${ativos.length} carros no estoque · ${nFotos} fotos`), cartaoEspaco());
+  // (o espaço usado aparece em cartaoEspaco, logo abaixo)
   return h('div', { class: 'stack' },
     h('h1', null, 'Configurações'),
     !S.admin ? h('div', { class: 'notice info' }, 'Só o administrador pode alterar as configurações.') : null,
@@ -56,7 +56,7 @@ function vConfig() {
         const erroContas = validarContas(f.contas); if (erroContas) { toast(erroContas); return; }
         try { await S.db.doc('config/geral').set(f); toast('Configurações salvas'); } catch (e) { toast(dbErro(e)); }
       } }, 'Salvar configurações')) : null,
-    h('section', { class: 'card stack' }, h('h3', null, 'Uso'), uso),
+    h('section', { class: 'card stack' }, h('h3', null, 'Uso e espaço'), uso),
     (() => {
       let ult = null; try { ult = localStorage.getItem(ULT_BACKUP); } catch {}
       const d = ult ? Math.floor((Date.now() - Date.parse(ult)) / 864e5) : null;
@@ -138,3 +138,52 @@ function secaoIA() {
 
 // Registro da tela
 TELAS.config = vConfig;
+
+// ---------- Espaço de fotos e vídeos (plano grátis do Supabase: 1 GB) ----------
+const ESPACO_AVISO = 0.8, ORIGINAIS_DIAS = 90;
+const mbTxt = b => b >= 1073741824 ? (b / 1073741824).toFixed(2).replace('.', ',') + ' GB' : Math.round(b / 1048576) + ' MB';
+// Busca o uso (no máximo a cada 10 minutos) e guarda em S.espaco; redesenha a tela quando chega
+async function carregarEspaco(forcar) {
+  if (!S.assets || !S.assets.list) return null;
+  if (!forcar && S.espaco && Date.now() - S.espaco.em < 600000) return S.espaco;
+  try { const r = await S.assets.list(); const u = r && r.usage; S.espaco = u && u.maxBytes ? Object.assign({ em: Date.now() }, u) : { em: Date.now(), erro: 'sem_dados' }; }
+  catch (e) { S.espaco = { em: Date.now(), erro: (e && e.code) || 'erro' }; }
+  return S.espaco;
+}
+const espacoCheio = () => !!(S.espaco && S.espaco.maxBytes && S.espaco.bytes / S.espaco.maxBytes >= ESPACO_AVISO);
+// Carros vendidos há mais de ORIGINAIS_DIAS dias que ainda têm fotos originais guardadas
+const vendidosComOriginais = () => S.cars.filter(c => c.status === 'vendido' && c.vendidoEm && Date.now() - Date.parse(c.vendidoEm) > ORIGINAIS_DIAS * 864e5 && Object.keys(c.fotosOriginais || {}).length);
+async function liberarOriginaisVendidos() {
+  const cs = vendidosComOriginais(), n = cs.reduce((a, c) => a + Object.keys(c.fotosOriginais).length, 0);
+  if (!cs.length) { toast('Nenhum carro vendido há mais de ' + ORIGINAIS_DIAS + ' dias com fotos originais'); return; }
+  if (!await confirmBox('Apagar fotos originais?', `${n} ${n === 1 ? 'foto original' : 'fotos originais'} de ${cs.length} ${cs.length === 1 ? 'carro vendido' : 'carros vendidos'} há mais de ${ORIGINAIS_DIAS} dias. As fotos continuam no app, só que na versão reduzida (o Baixar passa a entregar a reduzida). Não dá para desfazer.`, 'Apagar originais', true)) return;
+  let ok = 0;
+  for (const c of cs) {
+    for (const oid of Object.values(c.fotosOriginais)) { try { await S.assets.deleteOriginal(oid); ok++; } catch {} }
+    try { await atualizar(c._id, { fotosOriginais: {} }); } catch (e) { toast(dbErro(e)); return; }
+  }
+  toast(`${ok} ${ok === 1 ? 'foto original apagada' : 'fotos originais apagadas'}`);
+  await carregarEspaco(true); render();
+}
+function cartaoEspaco() {
+  const box = h('div', { class: 'stack' });
+  const desenhar = () => {
+    const e = S.espaco;
+    if (!e) { fill(box, h('div', { class: 'muted small' }, 'Calculando o espaço usado...')); return; }
+    if (e.erro) { fill(box, h('div', { class: 'notice info small' }, e.erro === 'sem_funcao_uso' ? 'Para ver o espaço usado, rode de novo o supabase/setup.sql no SQL Editor do Supabase.' : 'Não consegui ver o espaço usado agora.')); return; }
+    const pct = Math.min(100, Math.round(e.bytes / e.maxBytes * 100)), p = e.porPasta || {};
+    const vendidos = vendidosComOriginais();
+    fill(box,
+      h('div', { class: 'spread' }, h('b', null, `Fotos e vídeos: ${mbTxt(e.bytes)} de ${mbTxt(e.maxBytes)}`), h('span', { class: 'small muted' }, pct + '%')),
+      h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Espaço usado', style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
+        h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` })),
+      h('div', { class: 'small muted' }, `Fotos do app ${mbTxt(p.fotos || 0)} · Fotos originais ${mbTxt(p.originais || 0)} · Vídeos ${mbTxt(p.videos || 0)}`),
+      espacoCheio() ? h('div', { class: 'notice ' + (pct >= 90 ? 'bad' : 'warn') }, pct >= 90 ? 'O espaço está quase acabando: logo não vai dar para enviar fotos e vídeos. ' : 'O espaço passou de 80%. ', 'Para liberar: apague as fotos originais de carros vendidos há tempo (botão abaixo), exclua carros da Lixeira ou remova vídeos de carros vendidos.') : null,
+      S.admin && S.assets.deleteOriginal ? h('div', { class: 'actions' },
+        h('button', { class: 'btn', disabled: vendidos.length ? null : true, onclick: liberarOriginaisVendidos },
+          vendidos.length ? `Apagar originais de vendidos há mais de ${ORIGINAIS_DIAS} dias (${vendidos.length} ${vendidos.length === 1 ? 'carro' : 'carros'})` : `Nenhum vendido há mais de ${ORIGINAIS_DIAS} dias com originais`)) : null);
+  };
+  desenhar();
+  carregarEspaco(true).then(() => { if (box.isConnected) desenhar(); });
+  return box;
+}
