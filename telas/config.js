@@ -152,7 +152,7 @@ async function carregarEspaco(forcar) {
 }
 const espacoCheio = () => !!(S.espaco && S.espaco.maxBytes && S.espaco.bytes / S.espaco.maxBytes >= ESPACO_AVISO);
 // Carros vendidos há mais de ORIGINAIS_DIAS dias que ainda têm fotos originais guardadas
-const vendidosComOriginais = () => S.cars.filter(c => c.status === 'vendido' && c.vendidoEm && Date.now() - Date.parse(c.vendidoEm) > ORIGINAIS_DIAS * 864e5 && Object.keys(c.fotosOriginais || {}).length);
+const vendidosComOriginais = () => [...(S.cars instanceof Map ? S.cars.values() : S.cars || [])].filter(c => c.status === 'vendido' && c.vendidoEm && Date.now() - Date.parse(c.vendidoEm) > ORIGINAIS_DIAS * 864e5 && Object.keys(c.fotosOriginais || {}).length);
 async function liberarOriginaisVendidos() {
   const cs = vendidosComOriginais(), n = cs.reduce((a, c) => a + Object.keys(c.fotosOriginais).length, 0);
   if (!cs.length) { toast('Nenhum carro vendido há mais de ' + ORIGINAIS_DIAS + ' dias com fotos originais'); return; }
@@ -183,7 +183,8 @@ function cartaoEspaco() {
         h('button', { class: 'btn', disabled: vendidos.length ? null : true, onclick: liberarOriginaisVendidos },
           vendidos.length ? `Apagar originais de vendidos há mais de ${ORIGINAIS_DIAS} dias (${vendidos.length} ${vendidos.length === 1 ? 'carro' : 'carros'})` : `Nenhum vendido há mais de ${ORIGINAIS_DIAS} dias com originais`)) : null);
   };
-  desenhar();
-  carregarEspaco(true).then(() => { if (box.isConnected) desenhar(); });
+  const seguro = () => { try { desenhar(); } catch (e) { console.error(e); fill(box, h('div', { class: 'muted small' }, 'Não consegui mostrar o espaço usado agora.')); } };
+  seguro();
+  carregarEspaco(true).then(() => { if (box.isConnected) seguro(); });
   return box;
 }
