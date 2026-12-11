@@ -124,7 +124,7 @@ function blocoConsultorias(r) {
   if (!c || !c.fechadas) return h('div', { class: 'small muted' }, 'Nenhuma consultoria fechada no período. Elas ficam em Loja / Catálogo → Consultorias.');
   return h('div', { class: 'stack' },
     h('div', { class: 'stats' },
-      stat('Fechadas', fmtN(c.fechadas), c.diasMedio != null ? `média de ${fmtN(c.diasMedio)} dias até fechar` : null),
+      stat('Concluídas', fmtN(c.fechadas), c.diasMedio != null ? `média de ${fmtN(c.diasMedio)} dias até concluir` : null),
       stat('Faturamento de consultorias', fmtR(c.faturamento), 'valor dos carros (separado das vendas)'),
       stat('Comissões', c.comissoes == null ? '—' : fmtR(c.comissoes), `cliente ${fmtR(c.comissoesCliente || 0)} · fornecedor ${fmtR(c.comissoesFornecedor || 0)}`),
       stat('Lucro de consultorias', c.lucro == null ? '—' : fmtR(c.lucro), 'comissões menos os gastos'),

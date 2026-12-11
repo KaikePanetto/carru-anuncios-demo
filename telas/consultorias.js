@@ -1,10 +1,11 @@
 // CARRU Anúncios · Tela: Consultorias (dentro de Loja / Catálogo).
 // Arquivo comum (não é módulo): tudo aqui fica visível para os outros arquivos. A ordem de carga está no index.html.
 // Consultoria: um cliente (pessoa física) pede ajuda para achar um carro; a CARRU acha opções com fornecedores,
-// manda ao cliente (texto no molde do repasse + fotos e vídeos), negocia e ganha comissão (do cliente e/ou do fornecedor).
+// manda ao cliente (mensagem com modelo, ano, valor, FIPE e o texto + fotos e vídeos), negocia e ganha comissão.
 // Os carros ficam só na consultoria: não entram no Repasse nem na Loja.
-// Ao fechar, o vendedor escolhe a opção que o cliente comprou; ela vira `carro`/`fornecedor` da consultoria
-// e uma movimentação "consultoria" (RG.movimentoConsultoria), que aparece separada nos relatórios.
+// Concluir: no carro que o cliente comprou, "Cliente comprou este carro" (vira `escolhida`, `carro` e `fornecedor`;
+// fica `conclusaoPendente`). Depois o vendedor informa os dados da conclusão (os mesmos da venda), que viram
+// a movimentação "consultoria" (RG.movimentoConsultoria), separada das vendas nos relatórios.
 'use strict';
 
 const colCons = () => S.db.collection('consultorias');
@@ -47,35 +48,52 @@ async function registrarMovCons(tipo, cs, extra = {}) {
 }
 const chipStatusCons = st => h('span', { class: 'chip' + (st === 'fechada' ? ' good' : st === 'desistiu' ? ' bad' : '') }, RG.STATUS_CONSULTORIA[st || 'procurando'] || st);
 
-// ---------- Lista ----------
+// ---------- Lista: cartões no estilo dos carros, com os dados do cliente ----------
+const iniciaisCons = nome => (String(nome || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('') || '?').toUpperCase();
+const avatarCons = x => h('div', { class: 'thumb', 'aria-hidden': 'true' }, iniciaisCons(RG.nomeProprietario(clienteDaCons(x))));
+const textoOpcoes = n => `${n} ${n === 1 ? 'carro' : 'carros'} de opção`;
+function chipsCons(x) {
+  const out = [chipStatusCons(x.status)], n = opcoesDaCons(x).length;
+  if (x.status === 'fechada' && x.conclusaoPendente) out.push(h('span', { class: 'chip warn' }, 'Faltam os dados'));
+  if (n && x.status !== 'fechada') out.push(h('span', { class: 'chip' }, textoOpcoes(n)));
+  return out;
+}
+function cardCons(x) {
+  const cl = clienteDaCons(x), esc = x.status === 'fechada' ? opcaoEscolhida(x) : null, c = esc ? esc.carro || {} : null;
+  const wa = cl && linkWhats(cl.telefone);
+  return h('div', { class: 'car-card' },
+    h('button', { class: 'car', onclick: () => go('consultoria', { consId: x._id }) },
+      avatarCons(x),
+      h('div', { style: 'min-width:0' },
+        h('div', { class: 'name' }, RG.nomeProprietario(cl) || 'Cliente sem nome'),
+        h('div', { class: 'sub' }, c ? 'Comprou: ' + ([nomeCarroCons(c), c.ano].filter(Boolean).join(' ') || 'carro') : 'Procura: ' + (x.procura || 'não informado')),
+        h('div', { class: 'price' }, c && parseNum(c.valor) ? fmtR(c.valor) : parseNum(x.valorMax) ? 'Até ' + fmtR(x.valorMax) : 'Sem valor máximo'),
+        cl && cl.telefone ? h('div', { class: 'sub' }, cl.telefone) : null,
+        h('div', { class: 'chips' }, chipsCons(x)))),
+    wa ? h('a', { class: 'btn quick', href: wa, target: '_blank', rel: 'noopener' }, 'WhatsApp do cliente') : null);
+}
 function vConsultorias() {
-  const f = S.filtroCons || 'abertas';
+  const f = S.filtroCons || 'abertas', q = String(S.buscaCons || '').trim().toLowerCase();
   const todas = listaCons();
-  const lista = todas.filter(x => f === 'todas' ? true : f === 'fechadas' ? x.status === 'fechada' : f === 'desistiu' ? x.status === 'desistiu' : consAberta(x));
+  let lista = todas.filter(x => f === 'todas' ? true : f === 'fechadas' ? x.status === 'fechada' : f === 'desistiu' ? x.status === 'desistiu' : consAberta(x));
+  if (q) lista = lista.filter(x => { const cl = clienteDaCons(x); return (RG.nomeProprietario(cl) && RG.proprietarioCombina(cl, q)) || String(x.procura || '').toLowerCase().includes(q) || opcoesDaCons(x).some(o => nomeCarroCons(o.carro).toLowerCase().includes(q)); });
   const nConcluidas = todas.filter(x => x.status === 'fechada').length;
   const abertas = todas.filter(consAberta).length;
+  const busca = h('input', { type: 'search', id: 'busca-cons', placeholder: 'Buscar cliente, telefone, o que procura...', value: S.buscaCons || '', 'aria-label': 'Buscar consultorias',
+    oninput: e => { S.buscaCons = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById('busca-cons'); el.focus(); el.setSelectionRange(pos, pos); } });
   return h('div', { class: 'stack' },
     abaLoja('consultorias'),
     h('div', { class: 'pagehead' },
       h('div', null, h('h1', null, 'Consultorias'),
         h('div', { class: 'muted small' }, `${abertas} em andamento · quando alguém pede ajuda para achar um carro`)),
       h('button', { class: 'btn accent', onclick: () => abrirFormCons(null) }, '+ Nova consultoria')),
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Filtrar consultorias' },
-      ...[['abertas', 'Em andamento'], ['fechadas', 'Concluídas' + (nConcluidas ? ` (${nConcluidas})` : '')], ['desistiu', 'Desistências'], ['todas', 'Todas']].map(([v, l]) =>
-        h('button', { type: 'button', 'aria-pressed': String(f === v), onclick: () => { S.filtroCons = v; render(); } }, l))),
-    lista.length ? h('div', { class: 'stack', style: 'gap:8px' }, lista.map(x => {
-      const cl = clienteDaCons(x), ops = opcoesDaCons(x), esc = opcaoEscolhida(x);
-      const umCarro = esc || (ops.length === 1 ? ops[0] : null), c = (umCarro && umCarro.carro) || {};
-      const linhaCarro = umCarro ? [nomeCarroCons(c), c.versao, c.ano].filter(Boolean).join(' ') + (parseNum(c.valor) ? ' · ' + fmtR(c.valor) : '')
-        : ops.length > 1 ? `${ops.length} opções: ` + ops.map(o => nomeCarroCons(o.carro) || 'carro').join(', ') : 'Procura: ' + (x.procura || 'não informado');
-      const fo = umCarro ? fornecedorDaOpcao(umCarro) : null;
-      return h('button', { class: 'card stack', style: 'text-align:left;gap:4px;cursor:pointer;width:100%', onclick: () => go('consultoria', { consId: x._id }) },
-        h('div', { class: 'spread' }, h('b', null, RG.nomeProprietario(cl) || 'Cliente sem nome'), chipStatusCons(x.status)),
-        h('div', { class: 'small' }, linhaCarro),
-        h('div', { class: 'small muted' }, [RG.nomeProprietario(fo) ? 'Fornecedor: ' + RG.nomeProprietario(fo) : '',
-          RG.comissaoDaConsultoria(x) != null ? 'Comissão ' + fmtR(RG.comissaoDaConsultoria(x)) : ''].filter(Boolean).join(' · ') || null));
-    })) : h('div', { class: 'empty' }, h('h2', null, f === 'abertas' ? 'Nenhuma consultoria em andamento' : f === 'fechadas' ? 'Nenhuma consultoria concluída ainda' : f === 'desistiu' ? 'Nenhuma desistência' : 'Nada aqui'),
-      h('p', null, 'Quando alguém pedir ajuda para achar um carro, toque em "+ Nova consultoria" e anote o que a pessoa procura.')));
+    h('div', { class: 'field' }, busca),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Filtrar consultorias' },
+        ...[['abertas', 'Em andamento'], ['fechadas', 'Concluídas' + (nConcluidas ? ` (${nConcluidas})` : '')], ['desistiu', 'Desistências'], ['todas', 'Todas']].map(([v, l]) =>
+          h('button', { type: 'button', 'aria-pressed': String(f === v), onclick: () => { S.filtroCons = v; render(); } }, l))),
+    lista.length ? h('div', { class: 'cars' }, lista.map(cardCons))
+      : h('div', { class: 'empty' }, h('h2', null, q ? 'Nenhuma consultoria encontrada' : f === 'abertas' ? 'Nenhuma consultoria em andamento' : f === 'fechadas' ? 'Nenhuma consultoria concluída ainda' : f === 'desistiu' ? 'Nenhuma desistência' : 'Nada aqui'),
+        h('p', null, q ? 'Tente outra palavra na busca.' : 'Quando alguém pedir ajuda para achar um carro, toque em "+ Nova consultoria" e anote o que a pessoa procura.')));
 }
 // Abas no topo da Loja: carros à venda / consultorias
 function abaLoja(atual) {
@@ -85,88 +103,150 @@ function abaLoja(atual) {
     h('button', { type: 'button', 'aria-pressed': String(atual === 'consultorias'), onclick: () => { if (atual !== 'consultorias') go('consultorias'); } }, 'Consultorias' + (n ? ` (${n})` : '')));
 }
 
-// ---------- Detalhe ----------
+// ---------- Detalhe: no estilo da tela do carro. Esquerda: cliente e situação; direita: os carros de opção em abas ----------
 const pessoaCons = (p, vazio) => {
   if (!RG.nomeProprietario(p)) return h('span', { class: 'muted small' }, vazio);
   const w = linkWhats(p.telefone);
   return h('div', null, h('b', null, p.nome), p.tipo === 'PJ' ? ' · Empresa' : '', p.telefone ? h('div', { class: 'small' }, w ? h('a', { href: w, target: '_blank', rel: 'noopener' }, p.telefone) : p.telefone) : null,
     p.responsavel ? h('div', { class: 'small muted' }, 'Responsável: ' + p.responsavel) : null);
 };
-// Um carro de opção: mensagem para o cliente (molde do repasse), fotos e vídeos, fornecedor e dados internos
-function cartaoOpcao(o, i, n, escolhida) {
-  const c = o.carro || {}, midia = midiaDoCarro(c), nome = nomeCarroCons(c) || 'Carro sem nome';
+const nomeOpcao = (o, i) => [nomeCarroCons(o.carro), o.carro && o.carro.ano].filter(Boolean).join(' ') || `Opção ${i + 1}`;
+// Painel de um carro de opção: fotos, mensagem para o cliente, fornecedor e o botão "Cliente comprou este carro"
+function painelOpcao(x, o, i) {
+  const c = o.carro || {}, midia = midiaDoCarro(c), nome = nomeCarroCons(c) || 'Carro sem nome', fotos = c.fotos || [];
+  const fechada = x.status === 'fechada', comprou = fechada && opcaoEscolhida(x) === o;
   const kv = (k, v) => v == null || v === '' ? null : [h('dt', null, k), h('dd', null, v)];
-  return h('section', { class: 'card stack' + (escolhida ? ' destaque' : '') },
-    h('div', { class: 'spread' }, h('h3', null, (n > 1 ? `Opção ${i + 1}: ` : '') + [nome, c.ano].filter(Boolean).join(' ')),
-      escolhida ? h('span', { class: 'chip good' }, 'Cliente comprou') : null),
-    h('pre', { class: 'textbox', style: 'white-space:pre-wrap;margin:0;font-family:inherit;font-size:inherit' }, textoOpcaoCons(c)),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
-      midia.length ? h('button', { class: 'btn', onclick: () => escolherMidia(c) }, `Baixar fotos e vídeos (${midia.length})`) : null),
-    midia.length ? h('div', { class: 'photos' }, midia.map((m, j) => m.tipo === 'video' ? miniVideo(m.id, m.rotulo, () => verMidia(midia, j, nome))
-      : h('button', { type: 'button', class: 'photo', 'aria-label': m.rotulo, onclick: () => verMidia(midia, j, nome) }, h('img', { src: m.url, alt: m.rotulo, loading: 'lazy' })))) : null,
+  return h('div', { class: 'stack' },
+    comprou ? h('div', { class: 'notice good small' }, 'O cliente comprou este carro.') : null,
+    fotos.length ? h('img', { class: 'hero-photo', src: blobUrl(fotos[0]), alt: nome, onclick: () => verMidia(midia, 0, nome) }) : null,
+    midia.length > 1 ? h('div', { class: 'photos' }, midia.slice(1).map((m, j) => m.tipo === 'video' ? miniVideo(m.id, m.rotulo, () => verMidia(midia, j + 1, nome))
+      : h('button', { type: 'button', class: 'photo', 'aria-label': m.rotulo, onclick: () => verMidia(midia, j + 1, nome) }, h('img', { src: m.url, alt: m.rotulo, loading: 'lazy' })))) : null,
+    h('div', null, h('h2', { style: 'margin:0' }, [nome, c.versao].filter(Boolean).join(' ')),
+      h('div', { class: 'muted' }, [c.ano, parseNum(c.km) != null ? fmtN(c.km) + ' km' : '', c.cambio, c.combustivel, c.cor].filter(Boolean).join(' · '))),
+    h('div', { class: 'field' }, h('label', null, 'Mensagem para o cliente'),
+      h('pre', { class: 'textbox', style: 'white-space:pre-wrap;margin:0;font-family:inherit;font-size:inherit' }, textoOpcaoCons(c))),
+    h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(c), 'Texto') }, 'Copiar texto'),
+    midia.length ? h('button', { class: 'btn block', onclick: () => escolherMidia(c) }, `Baixar fotos e vídeos (${midia.length})`) : null,
+    h('dl', { class: 'kv' }, kv('Valor', parseNum(c.valor) != null ? fmtR(c.valor) : null), kv('FIPE', parseNum(c.fipe) != null ? fmtR(c.fipe) : null),
+      kv('Placa (interna)', c.placa ? RG.formatarPlaca(c.placa) : null), kv('Observações', c.obs)),
     h('div', { class: 'stack', style: 'gap:4px' }, h('b', { class: 'small' }, 'Fornecedor'), pessoaCons(fornecedorDaOpcao(o), 'não informado')),
-    c.placa || c.obs ? h('dl', { class: 'kv' }, kv('Placa (interna)', c.placa ? RG.formatarPlaca(c.placa) : null), kv('Observações', c.obs)) : null);
+    consAberta(x) ? h('div', { class: 'stack', style: 'gap:6px' },
+      h('button', { class: 'btn accent block', onclick: () => concluirCons(x, o) }, 'Cliente comprou este carro'),
+      h('div', { class: 'muted small' }, 'Marca a consultoria como concluída com este carro. Depois você informa os dados da conclusão, como numa venda.')) : null);
 }
 function vConsultoria() {
   const x = S.consultorias && S.consultorias.get(S.consId);
-  if (!x || x.deletadoEm) return h('div', { class: 'stack' }, h('p', null, 'Consultoria não encontrada.'), h('button', { class: 'btn', onclick: () => go('consultorias') }, 'Voltar'));
-  const st = x.status || 'procurando', cl = clienteDaCons(x), fechada = st === 'fechada', ops = opcoesDaCons(x), esc = opcaoEscolhida(x);
+  if (!x || x.deletadoEm) return h('div', { class: 'empty' }, h('h2', null, 'Consultoria não encontrada'), h('button', { class: 'btn', onclick: () => go('consultorias') }, 'Voltar às consultorias'));
+  const st = x.status || 'procurando', cl = clienteDaCons(x), fechada = st === 'fechada', aberta = consAberta(x), ops = opcoesDaCons(x), esc = fechada ? opcaoEscolhida(x) : null;
+  const pendente = fechada && !!x.conclusaoPendente;
   const kv = (k, v) => v == null || v === '' ? null : [h('dt', null, k), h('dd', null, v)];
-  const c = x.carro || {};
-  const mudarStatus = async novo => { try { await salvarCons(x._id, { status: novo, historico: (x.historico || []).concat({ em: nowISO(), texto: 'Situação: ' + RG.STATUS_CONSULTORIA[novo] }).slice(-100) }); render(); } catch (e) { toast(dbErro(e)); } };
-  // fechada: a opção comprada primeiro
-  const ordem = fechada && esc ? [esc, ...ops.filter(o => o !== esc)] : ops;
-  return h('div', { class: 'stack' },
-    h('div', { class: 'pagehead' },
-      h('div', null, h('h1', null, RG.nomeProprietario(cl) || 'Consultoria'), h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, chipStatusCons(st),
-        x.criadoEm ? h('span', { class: 'small muted' }, 'Aberta em ' + new Date(x.criadoEm).toLocaleDateString('pt-BR')) : null)),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => abrirFormCons(x) }, 'Editar'))),
-    fechada ? null : h('section', { class: 'card stack' }, h('h3', null, 'Situação'),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Situação da consultoria' },
-        ...['procurando', 'encontrado', 'negociando'].map(v => h('button', { type: 'button', 'aria-pressed': String(st === v), onclick: () => mudarStatus(v) }, RG.STATUS_CONSULTORIA[v]))),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', onclick: () => fecharCons(x) }, 'Fechar consultoria (cliente comprou)'),
-        st === 'desistiu' ? null : h('button', { class: 'btn', onclick: async () => { if (await confirmBox('O cliente desistiu?', 'A consultoria sai da lista "em andamento". Dá para reabrir depois.', 'Desistiu')) mudarStatus('desistiu'); } }, 'Cliente desistiu'))),
-    fechada ? h('section', { class: 'card stack' }, h('h3', null, 'Fechada'),
-      h('dl', { class: 'kv' },
-        kv('Fechada em', x.fechadaEm ? new Date(x.fechadaEm).toLocaleDateString('pt-BR') : null),
-        kv('Carro comprado', [nomeCarroCons(c), c.versao, c.ano].filter(Boolean).join(' ') || null),
-        kv('Valor do carro', parseNum(c.valor) != null ? fmtR(c.valor) : null),
-        kv('Comissão do cliente', parseNum(x.comissaoCliente) != null ? fmtR(x.comissaoCliente) : null),
-        kv('Comissão do fornecedor', parseNum(x.comissaoFornecedor) != null ? fmtR(x.comissaoFornecedor) : null),
-        kv('Gastos', parseNum(x.gastos) != null ? fmtR(x.gastos) : null),
-        kv('Lucro', RG.lucroDaVenda({ comissao: RG.comissaoDaConsultoria(x), gastos: x.gastos }) != null ? fmtR(RG.lucroDaVenda({ comissao: RG.comissaoDaConsultoria(x), gastos: x.gastos })) : null),
-        kv('Para onde foi', textoDestinosR(x.comissaoDestinos) || null)),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: async () => {
-        if (!await confirmBox('Reabrir a consultoria?', 'O fechamento sai dos relatórios (fica registrado como "consultoria reaberta").', 'Reabrir')) return;
-        try { await salvarCons(x._id, { status: 'negociando', fechadaEm: null }); await registrarMovCons('consultoria_desfeita', Object.assign({}, x, S.consultorias.get(x._id))); toast('Consultoria reaberta'); render(); } catch (e) { toast(dbErro(e)); }
-      } }, 'Reabrir'))) : st === 'desistiu' ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => mudarStatus('procurando') }, 'Reabrir consultoria')) : null,
-    h('section', { class: 'card stack' }, h('h3', null, 'Cliente'), pessoaCons(cl, 'não informado'),
-      x.procura || parseNum(x.valorMax) ? h('div', { class: 'stack', style: 'gap:4px' }, h('b', { class: 'small' }, 'O que procura'),
-        x.procura ? h('div', { style: 'white-space:pre-wrap' }, x.procura) : null,
-        parseNum(x.valorMax) ? h('div', { class: 'small muted' }, 'Até ' + fmtR(x.valorMax)) : null) : null,
-      !fechada && (RG.comissaoDaConsultoria(x) != null) ? h('div', { class: 'small muted' }, `Comissão combinada: ${[parseNum(x.comissaoCliente) != null ? 'cliente ' + fmtR(x.comissaoCliente) : '', parseNum(x.comissaoFornecedor) != null ? 'fornecedor ' + fmtR(x.comissaoFornecedor) : ''].filter(Boolean).join(' + ')}`) : null),
-    h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, ops.length > 1 ? `Carros encontrados (${ops.length})` : 'Carro encontrado'),
-      fechada ? null : h('button', { class: 'btn', onclick: () => abrirFormCons(x, { novaOpcao: true }) }, '+ Adicionar carro')),
-    ops.length ? h('div', { class: 'stack' }, ordem.map(o => cartaoOpcao(o, ops.indexOf(o), ops.length, fechada && o === esc)))
-      : h('div', { class: 'card muted small' }, 'Ainda sem carro. Quando achar, toque em "+ Adicionar carro": cadastre o carro, escreva como ele está e coloque as fotos. Ele fica só na consultoria, fora do Repasse e da Loja. Dá para cadastrar várias opções para o cliente escolher.'),
-    x.obsInterna ? h('section', { class: 'card stack' }, h('h3', null, 'Observação interna'), h('div', { style: 'white-space:pre-wrap' }, x.obsInterna)) : null,
-    (x.historico || []).length ? h('details', { class: 'card' }, h('summary', null, 'Histórico'),
-      h('ul', { class: 'small' }, x.historico.slice().reverse().map(e => h('li', null, new Date(e.em).toLocaleString('pt-BR') + ' · ' + e.texto)))) : null,
-    fechada ? null : h('div', { class: 'actions' }, h('button', { class: 'btn danger', onclick: async () => {
+  const mudarStatus = async (novo, texto) => { try { await salvarCons(x._id, { status: novo, historico: (x.historico || []).concat({ em: nowISO(), texto: texto || 'Situação: ' + RG.STATUS_CONSULTORIA[novo] }).slice(-100) }); render(); } catch (e) { toast(dbErro(e)); } };
+  // aba do carro aberto (fica guardada por consultoria; concluída abre no carro comprado)
+  S.abaCons = S.abaCons || {};
+  let atual = ops.find(o => o.id === S.abaCons[x._id]) || esc || ops[0] || null;
+  const c = (esc && esc.carro) || x.carro || {};
+  const lucro = RG.lucroDaVenda({ comissao: RG.comissaoDaConsultoria(x), gastos: x.gastos });
+  const wa = cl && linkWhats(cl.telefone);
+  const eventos = (x.historico || []).slice().sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  const reabrir = async () => {
+    if (!await confirmBox('Reabrir a consultoria?', pendente ? 'A consultoria volta para "em andamento".' : 'Ela volta para "em andamento" e a conclusão sai dos relatórios (fica registrada como "consultoria reaberta").', 'Reabrir')) return;
+    try {
+      const antes = Object.assign({}, x);
+      await salvarCons(x._id, { status: 'negociando', fechadaEm: null, escolhida: null, conclusaoPendente: null, historico: (x.historico || []).concat({ em: nowISO(), texto: 'Consultoria reaberta' }).slice(-100) });
+      if (!pendente) await registrarMovCons('consultoria_desfeita', antes);
+      toast('Consultoria reaberta'); render();
+    } catch (e) { toast(dbErro(e)); }
+  };
+  const botoes = [
+    h('button', { class: 'btn', onclick: () => abrirFormCons(x) }, 'Editar'),
+    fechada ? h('button', { class: 'btn', onclick: reabrir }, 'Reabrir')
+      : st === 'desistiu' ? h('button', { class: 'btn', onclick: () => mudarStatus('procurando', 'Consultoria reaberta') }, 'Reabrir')
+      : h('button', { class: 'btn', onclick: async () => { if (await confirmBox('O cliente desistiu?', 'A consultoria sai da lista "em andamento". Dá para reabrir depois.', 'Desistiu')) mudarStatus('desistiu'); } }, 'Cliente desistiu'),
+    fechada ? null : h('button', { class: 'btn danger', onclick: async () => {
       if (!await confirmBox('Apagar consultoria?', 'Apaga esta consultoria (o cadastro do cliente e do fornecedor continua em Clientes).', 'Apagar', true)) return;
       try { await salvarCons(x._id, { deletadoEm: nowISO() }); toast('Consultoria apagada'); go('consultorias', {}, { replace: true }); } catch (e) { toast(dbErro(e)); }
-    } }, 'Apagar consultoria')));
+    } }, 'Apagar')].filter(Boolean);
+
+  const painel = h('div', { class: 'stack' });
+  const desenhaPainel = () => fill(painel, atual ? painelOpcao(x, atual, ops.indexOf(atual)) : h('div', { class: 'empty' }, h('h2', null, 'Nenhum carro ainda'),
+    h('p', null, 'Quando achar um carro para o cliente, toque em "+ Adicionar carro": cadastre, escreva como ele está e coloque as fotos. Cada carro é uma opção; dá para cadastrar várias.')));
+  const abas = h('div', { class: 'tabs', role: 'tablist' });
+  const desenhaAbas = () => fill(abas, ops.map((o, i) => h('button', { role: 'tab', 'aria-selected': String(o === atual), onclick: () => { atual = o; S.abaCons[x._id] = o.id; desenhaAbas(); desenhaPainel(); desenhaBarra(); } },
+    (fechada && o === esc ? '✓ ' : '') + nomeOpcao(o, i))));
+  const barra = h('div', { class: 'copybar' });
+  const desenhaBarra = () => { if (atual) fill(barra, h('button', { class: 'btn primary block', onclick: () => copyText(textoOpcaoCons(atual.carro || {}), 'Texto') }, 'Copiar texto')); barra.style.display = atual ? '' : 'none'; };
+  desenhaAbas(); desenhaPainel(); desenhaBarra();
+
+  return h('div', { class: 'stack' },
+    h('button', { class: 'btn ghost', style: 'justify-self:start;padding-left:0', onclick: () => go('consultorias') }, '← Consultorias'),
+    h('div', { class: 'split' },
+      h('div', { class: 'stack' },
+        h('div', { class: 'car', style: 'cursor:default' }, avatarCons(x),
+          h('div', { style: 'min-width:0' },
+            h('div', { class: 'muted small' }, 'Consultoria' + (x.criadoEm ? ' · aberta em ' + new Date(x.criadoEm).toLocaleDateString('pt-BR') : '')),
+            h('h1', { style: 'margin:0' }, RG.nomeProprietario(cl) || 'Cliente sem nome'),
+            cl && cl.telefone ? h('div', { class: 'muted' }, wa ? h('a', { href: wa, target: '_blank', rel: 'noopener' }, cl.telefone) : cl.telefone) : null,
+            h('div', { class: 'chips' }, chipsCons(x)))),
+        pendente ? h('div', { class: 'notice warn stack', style: 'gap:8px' },
+          h('div', null, h('b', null, 'Faltam os dados da conclusão. '), 'Informe por quanto o cliente comprou, a comissão, para onde ela vai e os gastos. Sem isso, a consultoria não entra nos relatórios.'),
+          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => dadosConclusaoCons(x) }, 'Informar dados da conclusão'))) : null,
+        h('dl', { class: 'kv' },
+          kv('O que procura', x.procura || null),
+          kv('Até', parseNum(x.valorMax) ? fmtR(x.valorMax) : null),
+          kv('Carros de opção', ops.length ? String(ops.length) : 'nenhum ainda'),
+          fechada ? [kv('Concluída em', x.fechadaEm ? new Date(x.fechadaEm).toLocaleDateString('pt-BR') : null),
+            kv('Carro comprado', [nomeCarroCons(c), c.versao, c.ano].filter(Boolean).join(' ') || null),
+            kv('Fornecedor', RG.nomeProprietario(fornecedorDaOpcao(esc || x)) || null)] : null,
+          fechada && !pendente ? [kv('Vendido por', parseNum(c.valor) != null ? fmtR(c.valor) : null),
+            kv('Comissão do cliente', parseNum(x.comissaoCliente) != null ? fmtR(x.comissaoCliente) : null),
+            kv('Comissão do fornecedor', parseNum(x.comissaoFornecedor) != null ? fmtR(x.comissaoFornecedor) : null),
+            kv('Gastos da CARRU', parseNum(x.gastos) != null ? fmtR(x.gastos) : null),
+            kv('Lucro', lucro != null ? fmtR(lucro) : null),
+            kv('Para onde foi', textoDestinosR(x.comissaoDestinos) || null)]
+            : RG.comissaoDaConsultoria(x) != null ? kv('Comissão combinada', [parseNum(x.comissaoCliente) != null ? 'cliente ' + fmtR(x.comissaoCliente) : '', parseNum(x.comissaoFornecedor) != null ? 'fornecedor ' + fmtR(x.comissaoFornecedor) : ''].filter(Boolean).join(' + ')) : null),
+        aberta ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Situação da consultoria' },
+          ...['procurando', 'encontrado', 'negociando'].map(v => h('button', { type: 'button', 'aria-pressed': String(st === v), onclick: () => { if (st !== v) mudarStatus(v); } }, RG.STATUS_CONSULTORIA[v]))) : null,
+        h('div', { class: 'actions grid n' + botoes.length }, botoes),
+        fechada && !pendente ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => dadosConclusaoCons(x, { correcao: true }) }, 'Corrigir dados da conclusão')) : null,
+        String(x.obsInterna || '').trim() ? h('div', { class: 'notice warn obs-interna' },
+          h('div', { class: 'small', style: 'font-weight:700;margin-bottom:2px' }, 'Observação interna'),
+          h('div', { style: 'white-space:pre-wrap' }, x.obsInterna.trim())) : null,
+        h('div', { class: 'card stack' },
+          h('div', { class: 'spread' }, h('h3', null, 'Histórico'), h('span', { class: 'small muted' }, `${eventos.length} ${eventos.length === 1 ? 'registro' : 'registros'}`)),
+          eventos.length ? h('ul', { class: 'timeline' }, eventos.slice(0, 20).map(e => {
+            const d = new Date(e.em);
+            return h('li', null, h('time', { datetime: e.em }, d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })), h('span', null, e.texto));
+          })) : h('div', { class: 'small muted' }, 'Sem registros ainda.'))),
+      h('div', { class: 'card stack' },
+        h('div', { class: 'spread' }, h('h3', null, ops.length > 1 ? `Carros para o cliente (${ops.length})` : 'Carro para o cliente'),
+          fechada ? null : h('button', { class: 'btn', onclick: () => abrirFormCons(x, { novaOpcao: true }) }, '+ Adicionar carro')),
+        ops.length > 1 ? abas : null,
+        painel)),
+    barra);
 }
 
-// ---------- Fechar: qual carro o cliente comprou, valores finais, comissões, divisão entre contas PF e gastos ----------
-function fecharCons(x) {
-  const ops = opcoesDaCons(x), contas = contasPFConsultoria();
-  let op = ops.find(o => o.id === x.escolhida) || ops[0] || null;
-  const st = { valor: parseNum(op && op.carro && op.carro.valor), comissaoCliente: parseNum(x.comissaoCliente), comissaoFornecedor: parseNum(x.comissaoFornecedor), gastos: parseNum(x.gastos), dest: {}, mexeu: false, mexeuValor: false };
+// ---------- Concluir: o cliente comprou um dos carros de opção ----------
+async function concluirCons(x, o) {
+  const nome = nomeOpcao(o, opcoesDaCons(x).indexOf(o)), cliente = RG.nomeProprietario(clienteDaCons(x)) || 'O cliente';
+  if (!await confirmBox('Concluir a consultoria?', `${cliente} comprou ${nome}. A consultoria fica como concluída; em seguida você informa os dados da conclusão (valor, comissão, contas e gastos), como numa venda.`, 'Confirmar concluída')) return;
+  const agora = nowISO(), fo = fornecedorDaOpcao(o);
+  const patch = { status: 'fechada', fechadaEm: agora, escolhida: o.id, carro: Object.assign({}, o.carro), fornecedorId: o.fornecedorId || null,
+    fornecedor: RG.nomeProprietario(fo) ? RG.normalizarProprietario(fo) : null, conclusaoPendente: true,
+    historico: (x.historico || []).concat({ em: agora, texto: 'Consultoria concluída: cliente comprou ' + nome }).slice(-100) };
+  try { await salvarCons(x._id, patch); } catch (e) { toast(dbErro(e)); return; }
+  S.abaCons = Object.assign(S.abaCons || {}, { [x._id]: o.id });
+  toast('Consultoria concluída'); render();
+  await dadosConclusaoCons(S.consultorias.get(x._id));
+}
+
+// ---------- Dados da conclusão (os mesmos de uma venda): vendido por, comissão, para onde vai (contas PF), comprador e gastos ----------
+// opts.correcao: corrige uma conclusão já registrada (atualiza o registro dos relatórios)
+function dadosConclusaoCons(x, opts = {}) {
+  const contas = contasPFConsultoria(), op = opcaoEscolhida(x) || null, carroAtual = (op && op.carro) || x.carro || {};
+  const st = { valor: parseNum(carroAtual.valor), comissaoCliente: parseNum(x.comissaoCliente), comissaoFornecedor: parseNum(x.comissaoFornecedor), gastos: parseNum(x.gastos), dest: {}, mexeu: !!(opts.correcao && (x.comissaoDestinos || []).length) };
   const total = () => RG.comissaoDaConsultoria(st);
   const aplicar = ds => { st.dest = {}; for (const d of RG.normalizarDestinos(ds)) st.dest[d.contaId] = d.valor; };
-  aplicar(RG.distribuirComissao(total(), contas));
+  aplicar(st.mexeu ? x.comissaoDestinos : RG.distribuirComissao(total(), contas));
   const destinos = () => contas.map(k => ({ contaId: k.id, nome: k.nome, tipo: 'PF', valor: st.dest[k.id] })).filter(d => parseNum(d.valor) > 0);
   const inputs = {}, status = h('div', { class: 'small', role: 'status' }), resumoEl = h('div', { class: 'small muted', role: 'status' });
   const atualiza = () => {
@@ -174,58 +254,61 @@ function fecharCons(x) {
     if (!st.mexeu) { aplicar(RG.distribuirComissao(t, contas)); for (const k of contas) if (inputs[k.id]) inputs[k.id].value = st.dest[k.id] ? fmtN(st.dest[k.id]) : ''; }
     const dist = Math.round(RG.somaDestinos(destinos()) * 100) / 100, falta = t == null ? 0 : Math.round((t - dist) * 100) / 100;
     status.className = 'small ' + (t == null ? 'muted' : falta < 0 ? 'notice bad' : falta > 0 ? 'notice warn' : 'notice good');
-    status.textContent = t == null ? 'Informe a comissão para dividir entre as contas.' : falta === 0 ? `Comissão toda distribuída (${fmtR(dist)}).` : falta > 0 ? `Distribuído ${fmtR(dist)} de ${fmtR(t)}. Falta ${fmtR(falta)} (fica como "sem conta").` : `A divisão passou da comissão em ${fmtR(-falta)}.`;
-    resumoEl.textContent = t == null ? 'O lucro é a comissão (do cliente mais a do fornecedor) menos os gastos.' : `Comissão total: ${fmtR(t)} · Lucro: ${fmtR(RG.lucroDaVenda({ comissao: t, gastos: st.gastos }))}`;
+    status.textContent = t == null ? 'Informe a comissão acima para dividir entre as contas.' : falta === 0 ? `Comissão toda distribuída (${fmtR(dist)}).` : falta > 0 ? `Distribuído ${fmtR(dist)} de ${fmtR(t)}. Falta ${fmtR(falta)} (fica como "sem conta" no relatório).` : `A divisão passou da comissão em ${fmtR(-falta)}. Ajuste os valores.`;
+    resumoEl.textContent = t == null ? 'Informe a comissão: o lucro da CARRU é a comissão menos os gastos.' : `Comissão: ${fmtR(t)}` + (st.valor ? ` (${(t / st.valor * 100).toFixed(1).replace('.', ',')}% do valor)` : '') + ` · Lucro: ${fmtR(RG.lucroDaVenda({ comissao: t, gastos: st.gastos }))}`;
   };
   const campo = (k, label, dica) => h('div', { class: 'field' }, h('label', { for: 'fc-' + k }, label),
-    h('input', { id: 'fc-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]), oninput: e => { st[k] = parseNum(e.target.value); if (k === 'valor') st.mexeuValor = true; atualiza(); }, onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
+    h('input', { id: 'fc-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]), oninput: e => { st[k] = parseNum(e.target.value); atualiza(); }, onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
     dica ? h('div', { class: 'muted small' }, dica) : null);
-  const rotuloOp = (o, i) => `Opção ${i + 1}: ` + ([nomeCarroCons(o.carro), o.carro && o.carro.ano].filter(Boolean).join(' ') || 'carro sem nome') + (parseNum(o.carro && o.carro.valor) ? ' · ' + fmtR(o.carro.valor) : '');
+  const cl = clienteDaCons(x), nomeCarro = [nomeCarroCons(carroAtual), carroAtual.ano].filter(Boolean).join(' ') || 'carro';
   return new Promise(res => {
     const fechar = v => { ov.remove(); res(v); };
     const ok = async () => {
       const t = total();
-      if (!op) { toast('Cadastre o carro que o cliente comprou (Editar → + Adicionar carro)'); return; }
-      if (st.valor == null || st.valor <= 0) { toast('Informe o valor do carro'); return; }
+      if (st.valor == null || st.valor <= 0) { toast('Informe por quanto o cliente comprou'); return; }
       if (t == null) { toast('Informe a comissão (do cliente, do fornecedor ou das duas)'); return; }
       const ds = RG.normalizarDestinos(destinos());
       if (RG.somaDestinos(ds) - t > 0.009) { toast('A divisão entre as contas passou da comissão'); return; }
-      const agora = nowISO(), carro = Object.assign({}, op.carro, { valor: st.valor }), fo = fornecedorDaOpcao(op);
-      const patch = { status: 'fechada', fechadaEm: agora, escolhida: op.id, carro, fornecedorId: op.fornecedorId || null, fornecedor: RG.nomeProprietario(fo) ? RG.normalizarProprietario(fo) : null,
-        opcoes: ops.map(o => o.id === op.id ? Object.assign({}, o, { carro }) : o),
-        comissaoCliente: st.comissaoCliente, comissaoFornecedor: st.comissaoFornecedor, gastos: st.gastos, comissaoDestinos: ds.length ? ds : null,
-        historico: (x.historico || []).concat({ em: agora, texto: 'Consultoria fechada: ' + (nomeCarroCons(carro) || 'carro') }).slice(-100) };
+      const atual = S.consultorias.get(x._id) || x, agora = nowISO(), carro = Object.assign({}, carroAtual, { valor: st.valor });
+      const patch = { carro, opcoes: op ? opcoesDaCons(atual).map(o => o.id === op.id ? Object.assign({}, o, { carro }) : o) : atual.opcoes || null,
+        comissaoCliente: st.comissaoCliente, comissaoFornecedor: st.comissaoFornecedor, gastos: st.gastos, comissaoDestinos: ds.length ? ds : null, conclusaoPendente: null,
+        historico: (atual.historico || []).concat({ em: agora, texto: (opts.correcao ? 'Dados da conclusão corrigidos: ' : 'Dados da conclusão: ') + `vendido por ${fmtN(st.valor)}, comissão ${fmtN(t)}` }).slice(-100) };
+      if (!patch.opcoes) delete patch.opcoes;
+      const extra = { valorCarro: st.valor, comissaoCliente: st.comissaoCliente, comissaoFornecedor: st.comissaoFornecedor, gastos: st.gastos, destinos: ds };
       try {
         await salvarCons(x._id, patch);
-        await registrarMovCons('consultoria', Object.assign({}, x, patch), { valorCarro: st.valor, comissaoCliente: st.comissaoCliente, comissaoFornecedor: st.comissaoFornecedor, gastos: st.gastos, destinos: ds });
-        toast('Consultoria fechada'); fechar(true); render();
+        const cs = Object.assign({}, atual, patch, { _id: x._id });
+        // correção: troca o registro que já está nos relatórios (como em "Corrigir valores da venda")
+        const mov = opts.correcao ? RG.consultoriasEfetivas(S.movs || []).filter(m => m.consultoriaId === x._id).pop() : null;
+        if (mov && mov._id && S.db) {
+          const novo = RG.movimentoConsultoria('consultoria', cs, Object.assign({ usuario: mov.usuario || '' }, extra), mov.em);
+          await S.db.collection('movimentos').doc(mov._id).set(JSON.parse(JSON.stringify(novo)));
+        } else await registrarMovCons('consultoria', cs, extra);
+        toast(opts.correcao ? 'Dados corrigidos. Relatórios atualizados.' : 'Dados da conclusão salvos'); fechar(true); render();
       } catch (e) { toast(dbErro(e)); }
     };
-    const campoValor = campo('valor', 'Valor do carro (R$)', 'Por quanto o cliente comprou. Entra no "faturamento de consultorias", separado das vendas.');
     const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) fechar(null); } },
-      h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Fechar consultoria', onsubmit: e => { e.preventDefault(); ok(); } },
-        h('h2', null, 'Fechar consultoria'),
-        h('p', { class: 'muted small', style: 'margin:0' }, `${RG.nomeProprietario(clienteDaCons(x)) || 'Cliente'}. Esses valores ficam só nos relatórios.`),
-        ops.length > 1 ? h('div', { class: 'field' }, h('label', { for: 'fc-opcao' }, 'Qual carro o cliente comprou?'),
-          h('select', { id: 'fc-opcao', onchange: e => {
-            op = ops.find(o => o.id === e.target.value) || op;
-            if (!st.mexeuValor) { st.valor = parseNum(op.carro && op.carro.valor); const i = document.getElementById('fc-valor'); if (i) i.value = st.valor == null ? '' : fmtN(st.valor); atualiza(); }
-          } }, ops.map((o, i) => h('option', { value: o.id, selected: op && o.id === op.id ? 'selected' : null }, rotuloOp(o, i)))))
-          : !ops.length ? h('div', { class: 'notice warn small' }, 'Esta consultoria ainda não tem carro. Cancele, toque em "+ Adicionar carro" e cadastre o carro que o cliente comprou.') : null,
-        campoValor,
-        h('div', { class: 'grid2' }, campo('comissaoCliente', 'Comissão paga pelo cliente (R$)'), campo('comissaoFornecedor', 'Comissão paga pelo fornecedor (R$)')),
+      h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Dados da conclusão', style: 'max-height:calc(100dvh - 32px);overflow:auto', onsubmit: e => { e.preventDefault(); ok(); } },
+        h('h2', null, opts.correcao ? 'Corrigir dados da conclusão' : 'Dados da conclusão'),
+        h('p', { class: 'muted small', style: 'margin:0' }, `${nomeCarro}. Esses valores ficam só nos relatórios.` + (opts.correcao ? ' Os relatórios e a planilha são recalculados.' : '')),
+        campo('valor', 'Vendido por (R$)', 'Por quanto o cliente comprou o carro. Entra no "faturamento de consultorias", separado das vendas.' + (parseNum(carroAtual.valor) ? ` Valor da opção: ${fmtR(carroAtual.valor)}.` : '')),
+        h('div', { class: 'grid2' }, campo('comissaoCliente', 'Comissão recebida do cliente (R$)'), campo('comissaoFornecedor', 'Comissão recebida do fornecedor (R$)')),
         h('div', { class: 'card stack', style: 'padding:12px' },
-          h('b', null, 'Para onde vai a comissão (só contas PF)'),
+          h('div', { class: 'spread' }, h('b', null, 'Para onde vai a comissão'),
+            contas.some(k => parseNum(k.pct) > 0) ? h('button', { type: 'button', class: 'btn ghost', style: 'min-height:32px;padding:0 8px', onclick: () => { st.mexeu = false; atualiza(); } }, 'Usar divisão padrão') : null),
           contas.length ? h('div', { class: 'grid2' }, contas.map(k => h('div', { class: 'field' }, h('label', { for: 'fc-dest-' + k.id }, rotuloConta(k)),
             inputs[k.id] = h('input', { id: 'fc-dest-' + k.id, type: 'text', inputmode: 'numeric', placeholder: '0', value: st.dest[k.id] ? fmtN(st.dest[k.id]) : '',
               oninput: e => { st.dest[k.id] = parseNum(e.target.value); st.mexeu = true; atualiza(); }, onblur: e => { if (st.dest[k.id] != null) e.target.value = fmtN(st.dest[k.id]); } }))))
             : h('div', { class: 'notice warn small' }, 'Nenhuma conta PF cadastrada. Cadastre em Configurações → Contas da comissão; até lá a comissão fica como "sem conta".'),
-          status),
-        campo('gastos', 'Gastos da CARRU (R$, opcional)', 'Vistoria, deslocamento, documentação... O lucro é a comissão menos esses gastos.'),
+          status,
+          h('div', { class: 'muted small' }, 'Consultoria usa só as contas de pessoa física (PF).')),
+        h('div', { class: 'card stack', style: 'padding:12px' }, h('div', { class: 'spread' }, h('b', null, 'Comprador'), h('span', { class: 'muted small' }, 'o cliente da consultoria')),
+          pessoaCons(cl, 'não informado')),
+        campo('gastos', 'Gastos da CARRU (R$, opcional)', 'Vistoria, deslocamento, documentação... O lucro é a comissão menos esses gastos. Em branco, o lucro é a comissão.'),
         resumoEl,
-        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: () => fechar(null) }, 'Cancelar'), h('button', { type: 'submit', class: 'btn primary' }, 'Fechar consultoria'))));
+        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn', onclick: () => fechar(null) }, opts.correcao ? 'Cancelar' : 'Depois'), h('button', { type: 'submit', class: 'btn primary' }, opts.correcao ? 'Salvar correção' : 'Salvar dados'))));
     document.body.append(ov); atualiza();
-    const i = ov.querySelector('select, input'); i.focus(); if (i.select) i.select();
+    const i = ov.querySelector('input'); i.focus(); i.select();
   });
 }
 

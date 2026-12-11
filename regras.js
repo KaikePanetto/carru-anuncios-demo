@@ -69,7 +69,7 @@
 
   // ---------- Movimentações ----------
   const TIPOS = { entrada: 'Entrada no estoque', venda: 'Venda', venda_desfeita: 'Venda desfeita', venda_fora: 'Vendido por fora (sem ganho)', venda_fora_desfeita: 'Venda por fora desfeita', remocao: 'Removido (lixeira)', restauracao: 'Restaurado da lixeira', consultoria: 'Consultoria fechada', consultoria_desfeita: 'Consultoria reaberta' };
-  const STATUS_CONSULTORIA = { procurando: 'Procurando', encontrado: 'Carro encontrado', negociando: 'Negociando', fechada: 'Fechada', desistiu: 'Desistiu' };
+  const STATUS_CONSULTORIA = { procurando: 'Procurando', encontrado: 'Carro encontrado', negociando: 'Negociando', fechada: 'Concluída', desistiu: 'Desistiu' };
   const ESTOQUES = { repasse: 'Repasse', loja: 'Loja' };
   const TIPOS_CONTA = { PF: 'Pessoa Física', PJ: 'Pessoa Jurídica' };
 

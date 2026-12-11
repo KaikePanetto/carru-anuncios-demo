@@ -5,7 +5,7 @@
 */
 (function () {
   'use strict';
-  const CHAVE = 'carru-demo-v5';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
+  const CHAVE = 'carru-demo-v6';   // mude a versão quando os dados de exemplo mudarem (todo mundo recebe os novos)
   const dia = 864e5, agora = Date.now();
   const iso = d => new Date(agora - d * dia).toISOString();
 
