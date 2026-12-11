@@ -168,12 +168,46 @@ function blocoRelatorio(rel) {
     tabelaHTML([{ nome: 'Data', v: m => new Date(m.em).toLocaleDateString('pt-BR') }, { nome: 'Carro', v: m => m.carro + (m.ano ? ' ' + m.ano : '') }, { nome: 'Estoque', v: m => RG.ESTOQUES[m.estoque] }, { nome: 'Vendido por', num: true, v: m => fmtR(m.valorVenda) }, { nome: 'Comissão', num: true, v: m => m.comissao == null ? '—' : fmtR(m.comissao) }, { nome: 'Para onde foi', v: m => RG.textoDestinos(m.destinos, fmtN) || '—' }, { nome: 'Lucro', num: true, v: m => m.lucro == null ? '—' : fmtR(m.lucro) }, { nome: 'Dias', num: true, v: m => m.diasEmEstoque == null ? '—' : fmtN(m.diasEmEstoque) }],
       rel.vendas.slice().reverse(), 'Nenhuma venda no período.'));
 }
+// ---------- Bloqueio: os relatórios só abrem com a senha de quem está logado ----------
+// Fica aberto por 10 minutos sem uso; fecha na hora quando o app vai para segundo plano (troca de app, tela bloqueada).
+const RELATORIO_MINUTOS = 10;
+const relatorioAberto = () => (S.relAbertoAte || 0) > Date.now();
+function fecharRelatorios() { if (!S.relAbertoAte) return; S.relAbertoAte = 0; if (S.view === 'relatorios') render(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) fecharRelatorios(); });
+window.addEventListener('pagehide', fecharRelatorios);
+setInterval(() => { if (S.relAbertoAte && !relatorioAberto()) fecharRelatorios(); }, 30000);
+function vRelatoriosBloqueado() {
+  const st = { busy: false };
+  const msg = h('div', { class: 'small', role: 'alert', style: 'color:var(--bad);min-height:1.2em' });
+  const senha = h('input', { id: 'rel-senha', type: 'password', autocomplete: 'current-password', placeholder: 'Sua senha do app' });
+  const bt = h('button', { type: 'submit', class: 'btn primary' }, 'Abrir relatórios');
+  const enviar = async e => {
+    e.preventDefault(); if (st.busy) return;
+    if (!senha.value) { msg.textContent = 'Digite a senha.'; senha.focus(); return; }
+    st.busy = true; bt.disabled = true; bt.textContent = 'Conferindo...'; msg.textContent = '';
+    let ok = false; try { ok = !!(S.user && S.user.confirmarSenha && await S.user.confirmarSenha(senha.value)); } catch {}
+    senha.value = '';
+    if (!ok) { st.busy = false; bt.disabled = false; bt.textContent = 'Abrir relatórios'; msg.textContent = 'Senha incorreta.'; senha.focus(); return; }
+    S.relAbertoAte = Date.now() + RELATORIO_MINUTOS * 60000; render();
+  };
+  setTimeout(() => senha.focus(), 50);
+  return h('div', { class: 'stack', style: 'max-width:440px;margin:24px auto 0' },
+    h('form', { class: 'card stack', onsubmit: enviar },
+      h('h1', null, 'Relatórios protegidos'),
+      h('p', { class: 'muted', style: 'margin:0' }, `Para ver vendas, comissões, lucro e a planilha ao vivo, confirme a senha que você usa para entrar no app. Fica aberto por ${RELATORIO_MINUTOS} minutos sem uso e fecha quando você sai do app.`),
+      h('div', { class: 'field' }, h('label', { for: 'rel-senha' }, 'Senha'), senha),
+      msg,
+      h('div', { class: 'actions' }, bt)));
+}
 function vRelatorios() {
+  if (!relatorioAberto()) return vRelatoriosBloqueado();
+  S.relAbertoAte = Date.now() + RELATORIO_MINUTOS * 60000;   // usar renova o tempo
   const R = S.rel;
   const seg = (lista, atual, onPick, label) => h('div', { class: 'seg', role: 'group', 'aria-label': label }, lista.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(atual === v), onclick: () => onPick(v) }, l)));
   const abas = seg([['painel', 'Painel'], ['planilha', 'Planilha ao vivo'], ['salvos', `Relatórios salvos (${S.relatorios.size})`], ['movs', 'Movimentações']], R.aba, v => { R.aba = v; R.abertoId = null; render(); }, 'Seção dos relatórios');
   const cabeca = h('div', { class: 'pagehead' }, h('div', null, h('h1', null, 'Relatórios'), h('div', { class: 'muted small' }, 'Atualizados sozinhos a cada carro que entra, é vendido ou sai.')),
-    h('button', { class: 'btn', onclick: () => baixarExcel() }, 'Baixar planilha completa (Excel)'));
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => baixarExcel() }, 'Baixar planilha completa (Excel)'),
+      h('button', { class: 'btn ghost', onclick: () => { S.relAbertoAte = 0; render(); } }, 'Fechar relatórios')));
   if (!S.movsLoaded) return h('div', { class: 'stack' }, cabeca, h('p', { class: 'loading' }, 'Carregando movimentações...'));
 
   let corpo;

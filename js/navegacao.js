@@ -79,7 +79,7 @@ function render() {
     const id = 'mensal-' + RG.mesAnterior(RG.chaveMes(nowISO())), rel = S.relatorios.get(id);
     let visto = null; try { visto = localStorage.getItem('carru-rel-visto'); } catch {}
     if (rel && visto !== id) app.append(h('div', { class: 'notice good spread', style: 'margin-bottom:12px' },
-      h('span', null, h('b', null, rel.rotulo + ' pronto. '), `${fmtN(rel.atual.vendas)} ${rel.atual.vendas === 1 ? 'venda' : 'vendas'}, ${fmtR(rel.atual.faturamento)}.`),
+      h('span', null, h('b', null, rel.rotulo + ' pronto.'), ' Os números ficam só dentro de Relatórios.'),
       h('span', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
         h('button', { class: 'btn', onclick: () => { try { localStorage.setItem('carru-rel-visto', id); } catch {} S.rel.aba = 'salvos'; S.rel.abertoId = id; go('relatorios'); } }, 'Ver relatório'),
         h('button', { class: 'btn ghost', onclick: () => { try { localStorage.setItem('carru-rel-visto', id); } catch {} render(); } }, 'Dispensar'))));

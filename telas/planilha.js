@@ -10,8 +10,8 @@ returns jsonb language sql stable security definer set search_path = public as $
     when t is not null and length(t) >= 32
          and t = (select data->>'token' from public.docs where path = 'config/planilha')
     then jsonb_build_object(
-      'movimentos', (select coalesce(jsonb_agg(data || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'movimentos'),
-      'carros', (select coalesce(jsonb_agg((data - 'historico' - 'historicoPreco' - 'textos' - 'fotos' - 'descricao' - 'pontosFortes' - 'problemas') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'carros'))
+      'movimentos', (select coalesce(jsonb_agg((data - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'usuario' - 'obs') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'movimentos'),
+      'carros', (select coalesce(jsonb_agg((data - 'historico' - 'historicoPreco' - 'textos' - 'fotos' - 'videos' - 'midiaIA' - 'descricao' - 'pontosFortes' - 'problemas' - 'proprietario' - 'proprietarioId' - 'comprador' - 'compradorId' - 'placa' - 'obsInterna') || jsonb_build_object('_id', split_part(path, '/', 2))), '[]'::jsonb) from public.docs where collection = 'carros'))
     else null end
 $$;
 revoke all on function public.planilha_dados(text) from public;

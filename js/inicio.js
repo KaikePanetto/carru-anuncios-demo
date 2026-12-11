@@ -9,6 +9,7 @@ render();
   if (!cl || !cl.use) { S.loaded = true; render(); return; }
   const [db, user, assets, sample, dictation] = await Promise.all(['db', 'user', 'assets', 'sample', 'dictation'].map(n => cl.use(n).catch(() => null)));
   S.db = db; S.assets = assets; S.sample = sample; S.dictation = dictation;
+  S.user = user;
   if (user) { try { S.admin = !!(await user.canEdit()); } catch { S.admin = false; } }
   if (dictation) {
     // o ditado escreve na caixa de descrição ativa (cadastro do carro ou combo novo)

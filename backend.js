@@ -108,6 +108,6 @@
 
   window.CARRU_EMAIL = () => 'demonstracao@carru.app';
   window.CARRU_LOGOUT = async () => window.CARRU_DEMO_RESET();
-  const caps = { db: { doc: docRef, collection: colRef }, user: { async canEdit() { return true; }, async id() { return 'demo'; }, async me() { return { id: 'demo', email: 'demonstracao@carru.app' }; } }, assets, sample: null, dictation: null };
+  const caps = { db: { doc: docRef, collection: colRef }, user: { async confirmarSenha(s) { return !!String(s || '').trim(); }, async canEdit() { return true; }, async id() { return 'demo'; }, async me() { return { id: 'demo', email: 'demonstracao@carru.app' }; } }, assets, sample: null, dictation: null };
   window.claude = { async use(nome) { return caps[nome] || null; } };
 })();
