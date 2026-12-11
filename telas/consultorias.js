@@ -37,7 +37,8 @@ const chipStatusCons = st => h('span', { class: 'chip' + (st === 'fechada' ? ' g
 function vConsultorias() {
   const f = S.filtroCons || 'abertas';
   const todas = listaCons();
-  const lista = todas.filter(x => f === 'todas' ? true : f === 'fechadas' ? !consAberta(x) : consAberta(x));
+  const lista = todas.filter(x => f === 'todas' ? true : f === 'fechadas' ? x.status === 'fechada' : f === 'desistiu' ? x.status === 'desistiu' : consAberta(x));
+  const nConcluidas = todas.filter(x => x.status === 'fechada').length;
   const abertas = todas.filter(consAberta).length;
   return h('div', { class: 'stack' },
     abaLoja('consultorias'),
@@ -46,7 +47,7 @@ function vConsultorias() {
         h('div', { class: 'muted small' }, `${abertas} em andamento · quando alguém pede ajuda para achar um carro`)),
       h('button', { class: 'btn accent', onclick: () => abrirFormCons(null) }, '+ Nova consultoria')),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Filtrar consultorias' },
-      ...[['abertas', 'Em andamento'], ['fechadas', 'Fechadas e desistências'], ['todas', 'Todas']].map(([v, l]) =>
+      ...[['abertas', 'Em andamento'], ['fechadas', 'Concluídas' + (nConcluidas ? ` (${nConcluidas})` : '')], ['desistiu', 'Desistências'], ['todas', 'Todas']].map(([v, l]) =>
         h('button', { type: 'button', 'aria-pressed': String(f === v), onclick: () => { S.filtroCons = v; render(); } }, l))),
     lista.length ? h('div', { class: 'stack', style: 'gap:8px' }, lista.map(x => {
       const cl = clienteDaCons(x), c = x.carro || {};
@@ -55,7 +56,7 @@ function vConsultorias() {
         h('div', { class: 'small' }, carroDaCons(x) ? [carroDaCons(x), c.versao, c.ano].filter(Boolean).join(' ') + (parseNum(c.valor) ? ' · ' + fmtR(c.valor) : '') : 'Procura: ' + (x.procura || 'não informado')),
         h('div', { class: 'small muted' }, [RG.nomeProprietario(fornecedorDaCons(x)) ? 'Fornecedor: ' + RG.nomeProprietario(fornecedorDaCons(x)) : '',
           RG.comissaoDaConsultoria(x) != null ? 'Comissão ' + fmtR(RG.comissaoDaConsultoria(x)) : ''].filter(Boolean).join(' · ') || null));
-    })) : h('div', { class: 'empty' }, h('h2', null, f === 'abertas' ? 'Nenhuma consultoria em andamento' : 'Nada aqui'),
+    })) : h('div', { class: 'empty' }, h('h2', null, f === 'abertas' ? 'Nenhuma consultoria em andamento' : f === 'fechadas' ? 'Nenhuma consultoria concluída ainda' : f === 'desistiu' ? 'Nenhuma desistência' : 'Nada aqui'),
       h('p', null, 'Quando alguém pedir ajuda para achar um carro, toque em "+ Nova consultoria" e anote o que a pessoa procura.')));
 }
 // Abas no topo da Loja: carros à venda / consultorias
