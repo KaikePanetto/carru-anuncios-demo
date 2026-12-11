@@ -231,6 +231,8 @@ h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25 }
 .hero-videos .play { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: .7rem; padding-left: 2px }
 .hero-videos:hover { background: rgba(17, 12, 46, .92) }
 /* Área fixa para foto e vídeo: a janela fica do mesmo tamanho ao passar de um para o outro */
+/* Toque duplo rápido (ex.: nas setas das fotos) não dá zoom na página no iPhone; a pinça continua funcionando */
+button, .btn, a, label, input, select, textarea, .overlay, .dialog, .tabbar { touch-action: manipulation }
 .midia-palco { height: min(70vh, 640px); background: #0d0b12; border-radius: 10px; overflow: hidden; touch-action: none; position: relative; cursor: zoom-in }
 .midia-palco.com-zoom { cursor: grab }
 .midia-palco img, .midia-palco video { will-change: transform; -webkit-user-drag: none; user-select: none }
