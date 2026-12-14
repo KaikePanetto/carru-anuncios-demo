@@ -352,6 +352,95 @@ async function prepararVideoParaIA(fonte, aoProgresso) {
 }
 const quadrosDaMidiaIA = (c, vid) => ((c.midiaIA || {})[vid] || {}).quadros || [];
 
+// ---------- Envio de vídeo em segundo plano ----------
+// O vídeo entra no carro na hora (com o nome já escolhido) e toca do próprio aparelho (videosLocais); o arquivo sobe
+// numa fila, um vídeo por vez, e dá para salvar o carro e sair da tela. Um aviso fixo mostra o andamento.
+// Se o envio falhar depois de salvo, o vídeo sai do carro sozinho (com aviso). Fechar o app no meio perde o envio.
+const enviosVideo = new Map();          // id -> { estado: 'fila'|'enviando', partes, total, cancelado, pronto: Promise<boolean> }
+const videosDescartados = new Set();    // removidos/cancelados antes de terminar: o que chegar depois é apagado
+const carroDoVideo = {};                // id do vídeo -> id do carro salvo (para corrigir o carro depois de salvo)
+const preparosIA = {};                  // id do vídeo -> preparo para a IA em andamento (js/ia.js reaproveita)
+let filaEnvioVideo = Promise.resolve(), filaPreparoIA = Promise.resolve();
+const videoEnviando = id => enviosVideo.has(id);
+function avisoEnvioVideo() {
+  let el = document.getElementById('envio-fundo');
+  if (!enviosVideo.size) { if (el) el.remove(); return; }
+  if (!el) { el = h('div', { id: 'envio-fundo', class: 'envio-fundo', role: 'status' }); document.body.append(el); }
+  const atual = [...enviosVideo.values()].find(e => e.estado === 'enviando'), n = enviosVideo.size;
+  el.textContent = `Enviando ${n === 1 ? '1 vídeo' : n + ' vídeos'}` + (atual && atual.total > 1 ? ` (${atual.partes} de ${atual.total} partes)` : '') + '... Pode continuar usando o app, só não feche.';
+}
+window.addEventListener('beforeunload', ev => { if (enviosVideo.size) { ev.preventDefault(); ev.returnValue = ''; } });
+// Aplica uma mudança no carro que tem o vídeo: no formulário aberto (se o vídeo está nele) ou no carro já salvo.
+async function mudarCarroDoVideo(vid, fazPatch, novasFotos = []) {
+  const D = S.draft;
+  if (D && D.data && (D.data.videos || []).includes(vid)) {
+    Object.assign(D.data, fazPatch(D.data)); D.novasFotos.push(...novasFotos);
+    if (D.redesenharVideos) D.redesenharVideos();
+    return true;
+  }
+  const cid = carroDoVideo[vid], atual = cid && S.cars.get(cid);
+  if (!atual || !(atual.videos || []).includes(vid)) return false;
+  try { await atualizar(cid, fazPatch(atual)); return true; } catch { return false; }
+}
+// Começa o envio e devolve o id do vídeo na hora. aoFalhar(id, erro) é chamado se não subir.
+function enviarVideoAoFundo(arquivo, { aoFalhar } = {}) {
+  const tipo = arquivo.type || (/\.mov$/i.test(arquivo.name || '') ? 'video/quicktime' : 'video/mp4');
+  const blob = arquivo.type ? arquivo : new Blob([arquivo], { type: tipo });
+  const id = S.assets.novoIdVideo(blob);
+  videosLocais[id] = URL.createObjectURL(blob);
+  const e = { estado: 'fila', partes: 0, total: 0, cancelado: false };
+  enviosVideo.set(id, e);
+  e.pronto = filaEnvioVideo = filaEnvioVideo.then(async () => {
+    let ok = false;
+    if (!e.cancelado) {
+      e.estado = 'enviando'; avisoEnvioVideo();
+      try {
+        await S.assets.uploadVideo(blob, (p, n) => { e.partes = p; e.total = n; avisoEnvioVideo(); }, id);
+        ok = true;
+        if (e.cancelado) S.assets.deleteVideo(id).catch(() => {});
+      } catch (er) {
+        videosDescartados.add(id);
+        if (!e.cancelado) {
+          if (aoFalhar) aoFalhar(id, er);
+          const motivo = er && er.code === 'quota_or_state' ? 'o espaço para fotos e vídeos acabou' : er && er.code === 'sem_pasta_videos' ? 'falta criar a pasta de vídeos no Supabase' : 'falhou a internet';
+          toast(`Um vídeo não foi enviado (${motivo}). Ele saiu do carro; adicione de novo.`);
+          // atualizar() mescla os campos: a entrada da IA vira null (e as imagens dela são apagadas)
+          mudarCarroDoVideo(id, car => { quadrosDaMidiaIA(car, id).forEach(q => S.assets.delete(q).catch(() => {})); return { videos: (car.videos || []).filter(x => x !== id), midiaIA: Object.assign({}, car.midiaIA, { [id]: null }) }; });
+        }
+      }
+    }
+    enviosVideo.delete(id); avisoEnvioVideo();
+    const D = S.draft; if (D && D.redesenharVideos) D.redesenharVideos();
+    return ok && !e.cancelado;
+  });
+  avisoEnvioVideo();
+  return id;
+}
+// Tira um vídeo: se ainda está subindo, cancela (e apaga o que chegar); se já subiu, apaga do armazenamento.
+function apagarVideo(id) {
+  videosDescartados.add(id);
+  const e = enviosVideo.get(id);
+  if (e) { e.cancelado = true; return; }
+  if (S.assets && S.assets.deleteVideo) S.assets.deleteVideo(id).catch(() => {});
+}
+// Espera os envios destes vídeos; devolve os que falharam
+async function esperarEnviosVideo(ids) {
+  const r = await Promise.all(ids.map(async id => { const e = enviosVideo.get(id); return e ? [id, await e.pronto] : [id, true]; }));
+  return r.filter(([, ok]) => !ok).map(([id]) => id);
+}
+// Prepara o vídeo para a IA (imagens e fala) também em segundo plano, numa fila própria, e guarda no carro quando terminar
+function prepararVideoAoFundo(vid, arquivo) {
+  const p = filaPreparoIA = filaPreparoIA.then(() => videosDescartados.has(vid) ? null : prepararVideoParaIA(arquivo)).catch(() => null);
+  preparosIA[vid] = p;
+  p.then(async m => {
+    delete preparosIA[vid];
+    if (!m) return;
+    const ok = !videosDescartados.has(vid) && await mudarCarroDoVideo(vid, car => ({ midiaIA: Object.assign({}, car.midiaIA, { [vid]: m }) }), m.quadros);
+    if (!ok) m.quadros.forEach(q => S.assets.delete(q).catch(() => {}));
+  });
+  return p;
+}
+
 // ---------- Baixar fotos e vídeos do carro ----------
 function midiaDoCarro(c) {
   const n = i => String(i + 1).padStart(2, '0');

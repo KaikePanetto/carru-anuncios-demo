@@ -241,7 +241,7 @@ function vForm() {
   const videosBox = h('div', { class: 'stack' });
   const renderVideos = () => {
     const vs = c.videos || (c.videos = []);
-    const podeEnviar = S.assets && S.assets.uploadVideo && vs.length < MAX_VIDEOS && !D.enviandoVideo;
+    const podeEnviar = S.assets && S.assets.uploadVideo && vs.length < MAX_VIDEOS;
     fill(videosBox,
       h('div', { class: 'spread' }, h('h3', null, `Vídeos (${vs.length}/${MAX_VIDEOS})`),
         S.assets && S.assets.uploadVideo ? h('label', { class: 'btn' + (podeEnviar ? '' : ' disabled') }, '+ Adicionar vídeo',
@@ -249,6 +249,7 @@ function vForm() {
       vs.length ? ordenarArrastando(h('div', { class: 'photos ordenar' }, vs.map((id, i) => {
         const mini = miniVideo(id, `Vídeo ${i + 1}`, () => verVideo(vs, i));
         mini.setAttribute('data-id', id);
+        if (videoEnviando(id)) mini.append(h('span', { class: 'enviando-tag' }, 'Enviando...'));
         mini.append(h('div', { class: 'ops' },
           h('button', { type: 'button', 'aria-label': 'Remover vídeo', onclick: () => {
             vs.splice(i, 1); D.videosRemovidos = (D.videosRemovidos || []).concat(id);
@@ -271,57 +272,27 @@ function vForm() {
     v.onloadedmetadata = () => fim(v.videoWidth ? `${Math.max(v.videoWidth, v.videoHeight)}×${Math.min(v.videoWidth, v.videoHeight)}` : '');
     v.onerror = () => fim(''); setTimeout(() => fim(''), 5000); v.src = url;
   });
-  async function enviarVideos(files) {
+  // Envio em segundo plano: o vídeo entra no carro na hora e sobe sozinho (enviarVideoAoFundo, js/dados.js);
+  // dá para continuar preenchendo e salvar o carro antes de terminar.
+  function enviarVideos(files) {
     const vs = c.videos || (c.videos = []);
-    const enviados = [];
     const livres = MAX_VIDEOS - vs.length;
     const lote = files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, livres);
-    const ok = lote;   // sem limite de tamanho: acima de 50 MB o vídeo sobe em partes (backend.js)
     D.novosVideos = D.novosVideos || [];
-    D.enviandoVideo = true;
-    // O envio do arquivo (internet) e o preparo para a IA (imagens e fala, feito no aparelho) andam ao mesmo tempo:
-    // enquanto um vídeo sobe, o app já tira as imagens dele. Os preparos rodam um de cada vez numa fila própria.
-    let msgEnvio = '', msgIA = '', filaIA = Promise.resolve();
-    const mostra = () => { D.videoMsg = { t: 'info', m: [msgEnvio, msgIA].filter(Boolean).join(' · ') + '. Não feche esta tela...' }; renderVideos(); };
-    const preparos = [], subidos = [];
-    const juntarIA = async () => {   // espera os preparos; liga as imagens aos vídeos enviados e apaga as de vídeos que falharam
-      const ms = await Promise.all(preparos);
-      ms.forEach((m, i) => {
-        if (!m) return;
-        if (subidos[i]) { c.midiaIA = Object.assign({}, c.midiaIA, { [subidos[i]]: m }); D.novasFotos.push(...m.quadros); }
-        else m.quadros.forEach(q => S.assets.delete(q).catch(() => {}));
-      });
-    };
-    for (let i = 0; i < ok.length; i++) {
-      const mb = (ok[i].size / 1048576).toFixed(0);
-      msgEnvio = `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB)`; mostra();
-      const partes = (p, n) => { msgEnvio = `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB, ${p} de ${n} partes prontas)`; mostra(); };
-      // imagens (1 por segundo) e transcrição para a IA usar nos textos; se falhar, a IA gera depois, na hora do texto
-      preparos[i] = filaIA = filaIA.then(() => prepararVideoParaIA(ok[i], msg => { msgIA = `IA, vídeo ${i + 1}: ${msg.replace(/\.+$/, '')}`; mostra(); })).catch(() => null);
-      try {
-        const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
-        const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), partes);
-        vs.push(r.id); D.novosVideos.push(r.id); subidos[i] = r.id;
-        const res = await resolucaoVideo(ok[i]);
-        enviados.push([res, (ok[i].size / 1048576).toFixed(1).replace('.', ',') + ' MB'].filter(Boolean).join(', '));
-      } catch (e) {
-        const code = e && e.code;
-        msgEnvio = ''; msgIA = 'Terminando o preparo para a IA dos vídeos já enviados'; mostra();
-        await juntarIA();
-        D.enviandoVideo = false;
-        D.videoMsg = { t: 'bad', m: code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase. Rode de novo o supabase/setup.sql (veja docs/INSTALACAO.md).'
-          : code === 'quota_or_state' ? 'O espaço para fotos e vídeos acabou. Libere espaço em Configurações (apague vídeos de carros vendidos).' : 'Não consegui enviar o vídeo. Confira a internet e tente de novo.' };
-        renderVideos(); return;
-      }
+    const infos = [];
+    for (const f of lote) {
+      const id = enviarVideoAoFundo(f);
+      vs.push(id); D.novosVideos.push(id);
+      prepararVideoAoFundo(id, f);   // imagens e fala para a IA, também em segundo plano
+      infos.push(resolucaoVideo(f).then(res => [res, (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB'].filter(Boolean).join(', ')));
     }
-    msgEnvio = ok.length > 1 ? 'Vídeos enviados' : ok.length ? 'Vídeo enviado' : ''; if (msgIA) mostra();
-    await juntarIA();
-    D.enviandoVideo = false;
-    const avisos = [];
-    if (files.length > livres) avisos.push(`Limite de ${MAX_VIDEOS} vídeos por carro.`);
-    D.videoMsg = avisos.length ? { t: 'warn', m: (ok.length ? 'Vídeos enviados. ' : '') + avisos.join(' ') } : ok.length ? { t: 'good', m: `${ok.length === 1 ? 'Vídeo enviado exatamente como chegou' : 'Vídeos enviados exatamente como chegaram'} (${enviados.join('; ')}). Confira se bate com o vídeo no celular. Lembre de salvar o carro.` } : null;
+    const limite = files.length > livres ? ` Limite de ${MAX_VIDEOS} vídeos por carro.` : '';
+    if (!lote.length) { D.videoMsg = limite ? { t: 'warn', m: limite.trim() } : null; renderVideos(); return; }
+    D.videoMsg = { t: 'good', m: `${lote.length === 1 ? 'Vídeo adicionado' : lote.length + ' vídeos adicionados'}. Ele${lote.length === 1 ? '' : 's'} sobe${lote.length === 1 ? '' : 'm'} sozinho${lote.length === 1 ? '' : 's'}, na qualidade original: pode continuar e salvar o carro. Só não feche o app até sumir o aviso "Enviando".` + limite };
     renderVideos();
+    Promise.all(infos).then(l => { if (S.draft === D && D.videoMsg && D.videoMsg.t === 'good') { D.videoMsg = { t: 'good', m: D.videoMsg.m + ` (${l.join('; ')}; confira se bate com o vídeo no celular.)` }; renderVideos(); } });
   }
+  D.redesenharVideos = renderVideos;
   renderVideos();
 
   // margem
@@ -397,7 +368,8 @@ function vForm() {
       // Carro já vendido que ganhou ou trocou de proprietário: a venda passa a contar para ele nos relatórios
       if (D.id && !vendeuAgora && stDepois === 'vendido' && (c.proprietarioId || null) !== ((D.original || {}).proprietarioId || null)) donoNaVenda(id, c.proprietarioId);
       if (D.removidas && S.assets) for (const fid of D.removidas) S.assets.delete(fid).catch(() => {});
-      if (D.videosRemovidos && S.assets && S.assets.deleteVideo) for (const vid of D.videosRemovidos) S.assets.deleteVideo(vid).catch(() => {});
+      if (D.videosRemovidos && S.assets && S.assets.deleteVideo) for (const vid of D.videosRemovidos) apagarVideo(vid);
+      for (const vid of c.videos || []) carroDoVideo[vid] = id;   // envio em segundo plano: corrige este carro se o vídeo falhar
       if (D.originaisRemovidos && S.assets && S.assets.deleteOriginal) for (const oid of D.originaisRemovidos) S.assets.deleteOriginal(oid).catch(() => {});
       const auto = c.estoque === 'loja' && !(c.textos && c.textos.catalogoDesc) && !!S.sample;
       const back = D.returnTo;
@@ -411,7 +383,7 @@ function vForm() {
   };
   const cancelar = async () => {
     if (D.novasFotos.length && S.assets) for (const fid of D.novasFotos) S.assets.delete(fid).catch(() => {});
-    if (D.novosVideos && D.novosVideos.length && S.assets && S.assets.deleteVideo) for (const vid of D.novosVideos) S.assets.deleteVideo(vid).catch(() => {});
+    if (D.novosVideos && D.novosVideos.length && S.assets && S.assets.deleteVideo) for (const vid of D.novosVideos) apagarVideo(vid);
     if (D.novosOriginais && D.novosOriginais.length && S.assets && S.assets.deleteOriginal) for (const oid of D.novosOriginais) S.assets.deleteOriginal(oid).catch(() => {});
     S.draft = null;
     history.back();   // volta para a tela de onde o formulário foi aberto

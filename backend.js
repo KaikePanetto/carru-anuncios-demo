@@ -120,7 +120,8 @@
     },
     async delete(id) { delete fotos[id]; delete docs['fotos/' + id]; salvar(); return { deleted: true }; },
     // Na demonstração o vídeo fica só na memória (some ao recarregar a página)
-    async uploadVideo(blob) { const id = novoId() + '.mp4'; videosDemo[id] = URL.createObjectURL(blob); return { id, url: videosDemo[id] }; },
+    novoIdVideo() { return novoId() + '.mp4'; },
+    async uploadVideo(blob, aoProgresso, idPronto) { const id = idPronto || novoId() + '.mp4'; videosDemo[id] = URL.createObjectURL(blob); return { id, url: videosDemo[id] }; },
     async deleteVideo(id) { delete videosDemo[id]; return { deleted: true }; },
     // Na demonstração o original fica só na memória (some ao recarregar a página)
     async uploadOriginal(file) { const id = novoId() + '.jpg'; videosDemo['o:' + id] = file; return { id }; },

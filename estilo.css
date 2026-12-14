@@ -387,3 +387,7 @@ html, body { max-width: 100%; overflow-x: clip }
 .car-card.cons-card[data-status="fechada"] { border-left-color: var(--good, #2e9b5f) }
 .car-card.cons-card[data-status="desistiu"] { border-left-color: var(--muted) }
 .car.cons-cli { grid-template-columns: minmax(0, 1fr) }
+
+/* Envio de vídeo em segundo plano (js/dados.js) */
+.envio-fundo { position: fixed; left: 12px; bottom: 12px; z-index: 900; max-width: min(92vw, 420px); padding: 10px 14px; border-radius: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 14px; }
+.video-mini .enviando-tag { position: absolute; left: 4px; bottom: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }

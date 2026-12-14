@@ -105,7 +105,9 @@ async function emParalelo(itens, limite, fn) {
   await Promise.all(Array.from({ length: Math.min(limite, itens.length) }, trab));
   return res;
 }
-const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
+// Vídeo enviado deste aparelho: enquanto a página está aberta, mostra o arquivo local (já toca antes de terminar de subir)
+const videosLocais = {};
+const videoUrl = id => videosLocais[id] || (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
 // Caixa de texto que cresce com o texto. Para medir, a caixa encolhe por um instante; segurar a altura
 // do bloco em volta nesse instante evita que a página (ou a janela) pule a cada letra digitada.
 function crescerTextarea(ta) {

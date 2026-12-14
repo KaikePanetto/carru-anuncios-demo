@@ -340,20 +340,12 @@ async function enviarFotosOpcao(D, o, files, redesenha) {
 async function enviarVideosOpcao(D, o, files, redesenha) {
   const c = o.carro; c.videos = c.videos || [];
   const lote = files.filter(f => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, MAX_VIDEOS - c.videos.length);
-  const ok = lote;   // sem limite de tamanho: acima de 50 MB o vídeo sobe em partes (backend.js)
-  D.estado[o.id] = { enviando: true };
-  for (let i = 0; i < ok.length; i++) {
-    D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${(ok[i].size / 1048576).toFixed(0)} MB). Não feche esta tela...` }; redesenha();
-    try {
-      const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
-      const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), (p, n) => { D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${p} de ${n} partes prontas). Não feche esta tela...` }; redesenha(); });
-      c.videos.push(r.id); D.novos.videos.push(r.id);
-    } catch (e) {
-      D.estado[o.id] = { msg: { t: 'bad', m: e && e.code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase.' : 'Falha ao enviar o vídeo. Tente novamente.' } };
-      redesenha(); return;
-    }
+  // Envio em segundo plano (js/dados.js): o vídeo entra na opção na hora; o Salvar espera só o que faltar
+  for (const f of lote) {
+    const id = enviarVideoAoFundo(f, { aoFalhar: vid => { c.videos = c.videos.filter(x => x !== vid); if (S.draftCons === D) redesenha(); } });
+    c.videos.push(id); D.novos.videos.push(id);
   }
-  D.estado[o.id] = { msg: { t: 'good', m: 'Vídeo enviado. Salve a consultoria para concluir.' } };
+  D.estado[o.id] = { msg: { t: 'good', m: 'Vídeo adicionado. Ele sobe sozinho na qualidade original; pode continuar preenchendo.' } };
   redesenha();
 }
 
@@ -375,7 +367,7 @@ function abrirFormCons(x, opts = {}) {
 function apagarArquivosCons(l) {
   if (!S.assets) return;
   for (const id of l.fotos || []) S.assets.delete(id).catch(() => {});
-  if (S.assets.deleteVideo) for (const id of l.videos || []) S.assets.deleteVideo(id).catch(() => {});
+  if (S.assets.deleteVideo) for (const id of l.videos || []) apagarVideo(id);
   if (S.assets.deleteOriginal) for (const id of l.originais || []) S.assets.deleteOriginal(id).catch(() => {});
 }
 function cancelarFormCons() { const D = S.draftCons; if (D) apagarArquivosCons(D.novos); S.draftCons = null; history.back(); }
@@ -484,7 +476,14 @@ function vConsultoriaForm() {
   const salvar = async e => {
     const bt = e.currentTarget;
     if (!RG.nomeProprietario(D.cliente)) { toast('Informe o nome do cliente'); document.getElementById('cf-nome')?.focus(); return; }
-    if (Object.values(D.estado).some(s => s && s.enviando)) { toast('Espere terminar o envio das fotos e vídeos'); return; }
+    if (Object.values(D.estado).some(s => s && s.enviando)) { toast('Espere terminar o envio das fotos'); return; }
+    const pendentes = D.opcoes.flatMap(o => (o.carro.videos || []).filter(videoEnviando));
+    if (pendentes.length) {
+      bt.disabled = true; const txt = bt.textContent; bt.textContent = 'Terminando de enviar os vídeos...';
+      const falhas = await esperarEnviosVideo(pendentes);
+      bt.disabled = false; bt.textContent = txt;
+      if (falhas.length) { toast('Algum vídeo não foi enviado e saiu da opção. Confira e salve de novo.'); return; }
+    }
     for (const [i, o] of D.opcoes.entries()) if (o.verFornecedor && RG.temProprietario(o.fornecedor)) {
       const er = RG.validarProprietario(o.fornecedor); if (er.length) { toast(er[0] + ' do fornecedor' + (D.opcoes.length > 1 ? ` do carro ${i + 1}` : '')); return; }
     }
