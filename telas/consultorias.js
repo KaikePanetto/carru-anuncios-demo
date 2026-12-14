@@ -346,7 +346,7 @@ async function enviarVideosOpcao(D, o, files, redesenha) {
     D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${(ok[i].size / 1048576).toFixed(0)} MB). Não feche esta tela...` }; redesenha();
     try {
       const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
-      const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), (p, n) => { D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (parte ${p} de ${n}). Não feche esta tela...` }; redesenha(); });
+      const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), (p, n) => { D.estado[o.id].msg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${p} de ${n} partes prontas). Não feche esta tela...` }; redesenha(); });
       c.videos.push(r.id); D.novos.videos.push(r.id);
     } catch (e) {
       D.estado[o.id] = { msg: { t: 'bad', m: e && e.code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase.' : 'Falha ao enviar o vídeo. Tente novamente.' } };

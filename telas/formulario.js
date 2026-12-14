@@ -279,29 +279,43 @@ function vForm() {
     const ok = lote;   // sem limite de tamanho: acima de 50 MB o vídeo sobe em partes (backend.js)
     D.novosVideos = D.novosVideos || [];
     D.enviandoVideo = true;
+    // O envio do arquivo (internet) e o preparo para a IA (imagens e fala, feito no aparelho) andam ao mesmo tempo:
+    // enquanto um vídeo sobe, o app já tira as imagens dele. Os preparos rodam um de cada vez numa fila própria.
+    let msgEnvio = '', msgIA = '', filaIA = Promise.resolve();
+    const mostra = () => { D.videoMsg = { t: 'info', m: [msgEnvio, msgIA].filter(Boolean).join(' · ') + '. Não feche esta tela...' }; renderVideos(); };
+    const preparos = [], subidos = [];
+    const juntarIA = async () => {   // espera os preparos; liga as imagens aos vídeos enviados e apaga as de vídeos que falharam
+      const ms = await Promise.all(preparos);
+      ms.forEach((m, i) => {
+        if (!m) return;
+        if (subidos[i]) { c.midiaIA = Object.assign({}, c.midiaIA, { [subidos[i]]: m }); D.novasFotos.push(...m.quadros); }
+        else m.quadros.forEach(q => S.assets.delete(q).catch(() => {}));
+      });
+    };
     for (let i = 0; i < ok.length; i++) {
       const mb = (ok[i].size / 1048576).toFixed(0);
-      D.videoMsg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB). Não feche esta tela...` }; renderVideos();
-      const partes = (p, n) => { D.videoMsg = { t: 'info', m: `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB, parte ${p} de ${n}). Não feche esta tela...` }; renderVideos(); };
+      msgEnvio = `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB)`; mostra();
+      const partes = (p, n) => { msgEnvio = `Enviando vídeo ${i + 1} de ${ok.length} (${mb} MB, ${p} de ${n} partes prontas)`; mostra(); };
+      // imagens (1 por segundo) e transcrição para a IA usar nos textos; se falhar, a IA gera depois, na hora do texto
+      preparos[i] = filaIA = filaIA.then(() => prepararVideoParaIA(ok[i], msg => { msgIA = `IA, vídeo ${i + 1}: ${msg.replace(/\.+$/, '')}`; mostra(); })).catch(() => null);
       try {
         const tipo = ok[i].type || (/\.mov$/i.test(ok[i].name) ? 'video/quicktime' : 'video/mp4');
         const r = await S.assets.uploadVideo(ok[i].type ? ok[i] : new Blob([ok[i]], { type: tipo }), partes);
-        vs.push(r.id); D.novosVideos.push(r.id);
+        vs.push(r.id); D.novosVideos.push(r.id); subidos[i] = r.id;
         const res = await resolucaoVideo(ok[i]);
         enviados.push([res, (ok[i].size / 1048576).toFixed(1).replace('.', ',') + ' MB'].filter(Boolean).join(', '));
-        // imagens (1 por segundo) e transcrição para a IA usar nos textos; se falhar, a IA gera depois, na hora do texto
-        try {
-          const m = await prepararVideoParaIA(ok[i], msg => { D.videoMsg = { t: 'info', m: `Vídeo ${i + 1} de ${ok.length}: ${msg}` }; renderVideos(); });
-          if (m) { c.midiaIA = Object.assign({}, c.midiaIA, { [r.id]: m }); D.novasFotos.push(...m.quadros); }
-        } catch {}
       } catch (e) {
         const code = e && e.code;
+        msgEnvio = ''; msgIA = 'Terminando o preparo para a IA dos vídeos já enviados'; mostra();
+        await juntarIA();
         D.enviandoVideo = false;
         D.videoMsg = { t: 'bad', m: code === 'sem_pasta_videos' ? 'A pasta de vídeos ainda não foi criada no Supabase. Rode de novo o supabase/setup.sql (veja docs/INSTALACAO.md).'
           : code === 'quota_or_state' ? 'O espaço para fotos e vídeos acabou. Libere espaço em Configurações (apague vídeos de carros vendidos).' : 'Não consegui enviar o vídeo. Confira a internet e tente de novo.' };
         renderVideos(); return;
       }
     }
+    msgEnvio = ok.length > 1 ? 'Vídeos enviados' : ok.length ? 'Vídeo enviado' : ''; if (msgIA) mostra();
+    await juntarIA();
     D.enviandoVideo = false;
     const avisos = [];
     if (files.length > livres) avisos.push(`Limite de ${MAX_VIDEOS} vídeos por carro.`);

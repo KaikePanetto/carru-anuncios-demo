@@ -343,8 +343,9 @@ async function prepararVideoParaIA(fonte, aoProgresso) {
   if (window.CARRU_DEMO_RESET || !S.assets) return null;
   const avisa = m => { if (aoProgresso) aoProgresso(m); };
   const folhas = await folhasDoVideo(fonte, (i, n) => avisa(`Preparando o vídeo para a IA: imagem ${i} de ${n}...`));
-  const quadros = [];
-  for (const [i, b] of folhas.entries()) { avisa(`Guardando as imagens do vídeo para a IA (${i + 1} de ${folhas.length})...`); quadros.push((await S.assets.upload(b, { type: 'image/jpeg' })).id); }
+  let prontas = 0;
+  avisa(`Guardando as imagens do vídeo para a IA (0 de ${folhas.length})...`);
+  const quadros = await emParalelo(folhas, 4, async b => { const id = (await S.assets.upload(b, { type: 'image/jpeg' })).id; avisa(`Guardando as imagens do vídeo para a IA (${++prontas} de ${folhas.length})...`); return id; });
   let transcricao = '';
   if (S.sample) { avisa('Transcrevendo a fala do vídeo...'); const wav = await audioDoVideo(fonte); if (wav) { try { transcricao = await transcreverAudio(wav); } catch {} } }
   return { quadros, transcricao, em: nowISO() };

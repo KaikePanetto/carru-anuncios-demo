@@ -98,6 +98,13 @@ const up = s => String(s || '').toLocaleUpperCase('pt-BR');
 const ehMoto = c => !!c && c.tipo === 'moto';
 const nomeTipo = c => ehMoto(c) ? 'moto' : 'carro';
 const titulo = c => [c.marca, c.modelo].filter(Boolean).join(' ').trim() || (ehMoto(c) ? 'Moto sem nome' : 'Carro sem nome');
+// Roda fn em cada item com até `limite` ao mesmo tempo; devolve os resultados na ordem dos itens
+async function emParalelo(itens, limite, fn) {
+  const res = new Array(itens.length); let prox = 0;
+  const trab = async () => { while (prox < itens.length) { const i = prox++; res[i] = await fn(itens[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(limite, itens.length) }, trab));
+  return res;
+}
 const videoUrl = id => (window.CARRU_VIDEO_URL ? window.CARRU_VIDEO_URL(id) : '');
 // Caixa de texto que cresce com o texto. Para medir, a caixa encolhe por um instante; segurar a altura
 // do bloco em volta nesse instante evita que a página (ou a janela) pule a cada letra digitada.
