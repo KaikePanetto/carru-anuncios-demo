@@ -356,18 +356,25 @@ const quadrosDaMidiaIA = (c, vid) => ((c.midiaIA || {})[vid] || {}).quadros || [
 // O vídeo entra no carro na hora (com o nome já escolhido) e toca do próprio aparelho (videosLocais); o arquivo sobe
 // numa fila, um vídeo por vez, e dá para salvar o carro e sair da tela. Um aviso fixo mostra o andamento.
 // Se o envio falhar depois de salvo, o vídeo sai do carro sozinho (com aviso). Fechar o app no meio perde o envio.
-const enviosVideo = new Map();          // id -> { estado: 'fila'|'enviando', partes, total, cancelado, pronto: Promise<boolean> }
+const enviosVideo = new Map();          // id -> { tamanho, enviados, cancelado, pronto: Promise<boolean> }
 const videosDescartados = new Set();    // removidos/cancelados antes de terminar: o que chegar depois é apagado
 const carroDoVideo = {};                // id do vídeo -> id do carro salvo (para corrigir o carro depois de salvo)
 const preparosIA = {};                  // id do vídeo -> preparo para a IA em andamento (js/ia.js reaproveita)
-let filaEnvioVideo = Promise.resolve(), filaPreparoIA = Promise.resolve();
+let filaPreparoIA = Promise.resolve(), inicioLoteVideo = 0, bytesLoteFeitos = 0;
 const videoEnviando = id => enviosVideo.has(id);
 function avisoEnvioVideo() {
   let el = document.getElementById('envio-fundo');
   if (!enviosVideo.size) { if (el) el.remove(); return; }
   if (!el) { el = h('div', { id: 'envio-fundo', class: 'envio-fundo', role: 'status' }); document.body.append(el); }
-  const atual = [...enviosVideo.values()].find(e => e.estado === 'enviando'), n = enviosVideo.size;
-  el.textContent = `Enviando ${n === 1 ? '1 vídeo' : n + ' vídeos'}` + (atual && atual.total > 1 ? ` (${atual.partes} de ${atual.total} partes)` : '') + '... Pode continuar usando o app, só não feche.';
+  // Todos os vídeos sobem juntos: soma do lote, velocidade média e tempo que falta
+  const lista = [...enviosVideo.values()], n = lista.length;
+  const total = lista.reduce((s, e) => s + e.tamanho, 0), feitos = lista.reduce((s, e) => s + e.enviados, 0);
+  const seg = (Date.now() - inicioLoteVideo) / 1000, vel = (bytesLoteFeitos + feitos) / Math.max(seg, 0.001);
+  const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',');
+  const falta = feitos > 0 && vel > 0 ? Math.ceil((total - feitos) / vel) : null;
+  el.textContent = `Enviando ${n === 1 ? '1 vídeo' : n + ' vídeos'}: ${mb(feitos)} de ${mb(total)} MB`
+    + (falta != null ? ` · ${mb(vel)} MB/s · falta ${falta < 60 ? falta + ' s' : Math.ceil(falta / 60) + ' min'}` : '')
+    + '. Pode continuar usando o app, só não feche.';
 }
 window.addEventListener('beforeunload', ev => { if (enviosVideo.size) { ev.preventDefault(); ev.returnValue = ''; } });
 // Aplica uma mudança no carro que tem o vídeo: no formulário aberto (se o vídeo está nele) ou no carro já salvo.
@@ -388,14 +395,16 @@ function enviarVideoAoFundo(arquivo, { aoFalhar } = {}) {
   const blob = arquivo.type ? arquivo : new Blob([arquivo], { type: tipo });
   const id = S.assets.novoIdVideo(blob);
   videosLocais[id] = URL.createObjectURL(blob);
-  const e = { estado: 'fila', partes: 0, total: 0, cancelado: false };
-  enviosVideo.set(id, e);
-  e.pronto = filaEnvioVideo = filaEnvioVideo.then(async () => {
+  if (!enviosVideo.size) { inicioLoteVideo = Date.now(); bytesLoteFeitos = 0; }
+  const e = { tamanho: blob.size, enviados: 0, cancelado: false };
+  enviosVideo.set(id, e); avisoEnvioVideo();
+  // Sem fila entre vídeos: todos começam juntos; backend.js limita quantos pedaços sobem ao mesmo tempo
+  e.pronto = (async () => {
+    await null;
     let ok = false;
     if (!e.cancelado) {
-      e.estado = 'enviando'; avisoEnvioVideo();
       try {
-        await S.assets.uploadVideo(blob, (p, n) => { e.partes = p; e.total = n; avisoEnvioVideo(); }, id);
+        await S.assets.uploadVideo(blob, (p, n, bytes) => { if (bytes != null) e.enviados = bytes; avisoEnvioVideo(); }, id);
         ok = true;
         if (e.cancelado) S.assets.deleteVideo(id).catch(() => {});
       } catch (er) {
@@ -409,10 +418,10 @@ function enviarVideoAoFundo(arquivo, { aoFalhar } = {}) {
         }
       }
     }
-    enviosVideo.delete(id); avisoEnvioVideo();
+    bytesLoteFeitos += e.enviados; enviosVideo.delete(id); avisoEnvioVideo();
     const D = S.draft; if (D && D.redesenharVideos) D.redesenharVideos();
     return ok && !e.cancelado;
-  });
+  })();
   avisoEnvioVideo();
   return id;
 }
