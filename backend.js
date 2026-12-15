@@ -130,6 +130,7 @@
     // Na demonstração o espaço é fictício
     async list() { return { assets: [], usage: { bytes: 318767104, maxBytes: 1073741824, porPasta: { fotos: 41943040, videos: 199229440, originais: 77594624 } } }; },
     async soltos() { return []; },
+    r2Ativo: () => false,
     async apagarSoltos() { return { apagados: 0 }; }
   };
 

@@ -176,6 +176,22 @@ async function apagarArquivosSoltos() {
   catch (e) { toast('Não consegui apagar agora. Tente de novo.'); }
   await carregarEspaco(true); render();
 }
+// Leva vídeos e fotos originais do Supabase (1 GB grátis) para o Cloudflare R2 (10 GB grátis)
+let movendoR2 = null;
+const textoMovendoR2 = () => `Movendo para o Cloudflare: ${movendoR2.feitos} de ${movendoR2.total} arquivos (${mbTxt(movendoR2.bytes)} de ${mbTxt(movendoR2.totalBytes)}). Deixe esta tela aberta.`;
+async function moverMidiaParaR2() {
+  if (movendoR2) return;
+  if (!await confirmBox('Mover para o Cloudflare?', 'Os vídeos e as fotos originais vão para o Cloudflare R2 (10 GB grátis) e saem do Supabase. Os carros não mudam e os vídeos continuam tocando durante a mudança. Deixe esta tela aberta até terminar; se fechar, é só tocar de novo depois que ele continua.', 'Mover')) return;
+  movendoR2 = { feitos: 0, total: 0, bytes: 0, totalBytes: 0 }; render();
+  try {
+    const r = await S.assets.moverParaR2((feitos, total, bytes, totalBytes) => {
+      movendoR2 = { feitos, total, bytes, totalBytes };
+      const el = document.getElementById('progresso-r2'); if (el) el.textContent = textoMovendoR2();
+    });
+    toast(!r.total ? 'Nada para mover' : r.falhas ? `${r.movidos} arquivos movidos e ${r.falhas} falharam. Toque de novo para tentar.` : `${r.movidos} arquivos movidos para o Cloudflare`);
+  } catch (e) { toast(e && e.code === 'sem_funcao_mover' ? 'Antes, rode de novo o supabase/setup.sql no SQL Editor do Supabase.' : 'Não consegui mover agora. Tente de novo.'); }
+  movendoR2 = null; await carregarEspaco(true); render();
+}
 // Carros vendidos há mais de ORIGINAIS_DIAS dias que ainda têm fotos originais guardadas
 const vendidosComOriginais = () => [...(S.cars instanceof Map ? S.cars.values() : S.cars || [])].filter(c => c.status === 'vendido' && c.vendidoEm && Date.now() - Date.parse(c.vendidoEm) > ORIGINAIS_DIAS * 864e5 && Object.keys(c.fotosOriginais || {}).length);
 async function liberarOriginaisVendidos() {
@@ -203,6 +219,12 @@ function cartaoEspaco() {
       h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Espaço usado', style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
         h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` })),
       h('div', { class: 'small muted' }, `Fotos do app ${mbTxt(p.fotos || 0)} · Fotos originais ${mbTxt(p.originais || 0)} · Vídeos ${mbTxt(p.videos || 0)}`),
+      e.r2 ? h('div', { class: 'small' }, h('b', null, `Cloudflare R2 (vídeos e fotos originais): ${mbTxt(e.r2.bytes)} de ${mbTxt(e.r2.maxBytes)} grátis`)) : null,
+      movendoR2 ? h('div', { class: 'notice info small', id: 'progresso-r2' }, textoMovendoR2())
+        : S.admin && S.assets.r2Ativo && S.assets.r2Ativo() && (p.videos || 0) + (p.originais || 0) > 0 ? h('div', { class: 'notice info small spread' },
+          h('span', null, h('b', null, `${mbTxt((p.videos || 0) + (p.originais || 0))} de vídeos e fotos originais ainda estão no Supabase.`), ' Leve para o Cloudflare R2 para liberar o espaço do Supabase.'),
+          h('button', { class: 'btn', type: 'button', onclick: moverMidiaParaR2 }, 'Mover para o Cloudflare'))
+        : S.admin && S.assets.r2Ativo && !S.assets.r2Ativo() ? h('div', { class: 'small muted' }, 'Para ter 10 GB grátis para vídeos, ligue o Cloudflare R2 (passo a passo no manual, em Uso e espaço).') : null,
       e.soltos && e.soltos.bytes ? h('div', { class: 'notice info small spread' },
         h('span', null, h('b', null, `${mbTxt(e.soltos.bytes)} são arquivos soltos`), ' (nenhum carro usa: sobras de envios que não terminaram ou de coisas já apagadas).'),
         S.admin ? h('button', { class: 'btn', type: 'button', onclick: apagarArquivosSoltos }, `Apagar soltos (${e.soltos.lista.length})`) : null)
