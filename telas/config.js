@@ -173,9 +173,10 @@ async function apagarArquivosSoltos() {
   if (!s || !s.lista.length) { toast('Nenhum arquivo solto'); return; }
   if (!await confirmBox('Apagar arquivos soltos?', `${s.lista.length} ${s.lista.length === 1 ? 'arquivo' : 'arquivos'} (${mbTxt(s.bytes)}) que nenhum carro, consultoria ou relatório usa: sobras de envios que não terminaram ou de coisas já apagadas. Os carros não mudam. Não dá para desfazer.`, 'Apagar soltos', true)) return;
   try { const r = await S.assets.apagarSoltos(s.lista); toast(`${r.apagados} ${r.apagados === 1 ? 'arquivo apagado' : 'arquivos apagados'}`); }
-  catch (e) { toast('Não consegui apagar agora. Tente de novo.'); }
+  catch (e) { toast(e && e.code === 'sem_permissao_apagar' ? AVISO_PERMISSAO_APAGAR : 'Não consegui apagar agora. Tente de novo.'); }
   await carregarEspaco(true); render();
 }
+const AVISO_PERMISSAO_APAGAR = 'O Supabase não deixou apagar. Rode de novo o supabase/setup.sql no SQL Editor do Supabase e tente outra vez.';
 // Leva vídeos e fotos originais do Supabase (1 GB grátis) para o Cloudflare R2 (10 GB grátis)
 let movendoR2 = null;
 const textoMovendoR2 = () => `Movendo para o Cloudflare: ${movendoR2.feitos} de ${movendoR2.total} arquivos (${mbTxt(movendoR2.bytes)} de ${mbTxt(movendoR2.totalBytes)}). Deixe esta tela aberta.`;
@@ -188,8 +189,8 @@ async function moverMidiaParaR2() {
       movendoR2 = { feitos, total, bytes, totalBytes };
       const el = document.getElementById('progresso-r2'); if (el) el.textContent = textoMovendoR2();
     });
-    toast(!r.total ? 'Nada para mover' : r.falhas ? `${r.movidos} arquivos movidos e ${r.falhas} falharam. Toque de novo para tentar.` : `${r.movidos} arquivos movidos para o Cloudflare`);
-  } catch (e) { toast(e && e.code === 'sem_funcao_mover' ? 'Antes, rode de novo o supabase/setup.sql no SQL Editor do Supabase.' : 'Não consegui mover agora. Tente de novo.'); }
+    toast(!r.total ? 'Nada para mover' : r.naoApagados ? `Copiei para o Cloudflare, mas ${AVISO_PERMISSAO_APAGAR.charAt(0).toLowerCase() + AVISO_PERMISSAO_APAGAR.slice(1)}` : r.falhas ? `${r.movidos} arquivos movidos e ${r.falhas} falharam. Toque de novo para tentar.` : `${r.movidos} arquivos movidos para o Cloudflare`);
+  } catch (e) { toast('Não consegui mover agora. Tente de novo.'); }
   movendoR2 = null; await carregarEspaco(true); render();
 }
 // Carros vendidos há mais de ORIGINAIS_DIAS dias que ainda têm fotos originais guardadas
