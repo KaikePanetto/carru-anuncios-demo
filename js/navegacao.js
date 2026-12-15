@@ -80,7 +80,7 @@ function render() {
   if (S.view === 'estoque' && S.admin && typeof carregarEspaco === 'function') try {
     if (!S.espaco || Date.now() - S.espaco.em > 600000) carregarEspaco().then(() => { if (espacoCheio() && S.view === 'estoque') render(); });
     if (espacoCheio()) app.append(h('div', { class: 'notice warn spread', style: 'margin-bottom:12px' },
-      h('span', null, h('b', null, `Espaço de fotos e vídeos em ${Math.round(S.espaco.bytes / S.espaco.maxBytes * 100)}% (${mbTxt(S.espaco.bytes)} de ${mbTxt(S.espaco.maxBytes)}).`),
+      h('span', null, h('b', null, espacoEstourado() ? `Espaço de fotos e vídeos cheio (100%): ${mbTxt(S.espaco.bytes)} guardados, o limite do plano é ${mbTxt(limiteEspaco())}.` : `Espaço de fotos e vídeos em ${pctEspaco()}% (${mbTxt(S.espaco.bytes)} de ${mbTxt(limiteEspaco())}).`),
         S.espaco.soltos && S.espaco.soltos.bytes >= 1048576 ? ` Desse total, ${mbTxt(S.espaco.soltos.bytes)} são arquivos soltos que nenhum carro usa: dá para apagar em Configurações.` : ' Libere espaço antes que os envios parem.'),
       h('button', { class: 'btn', onclick: () => go('config') }, 'Ver espaço')));
   } catch (e) { console.error(e); }

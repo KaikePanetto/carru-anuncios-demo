@@ -159,7 +159,15 @@ async function carregarEspaco(forcar) {
   } catch (e) { S.espaco.soltosErro = (e && e.code) || 'erro'; }
   return S.espaco;
 }
-const espacoCheio = () => !!(S.espaco && S.espaco.maxBytes && S.espaco.bytes / S.espaco.maxBytes >= ESPACO_AVISO);
+// Limite do plano escolhido em Configurações (padrão 1 GB, plano grátis) e porcentagem sempre de 0 a 100
+const limiteEspaco = () => { const g = Number(S.cfg && S.cfg.espacoGB); return (g > 0 ? g : 1) * 1073741824; };
+const pctEspaco = () => S.espaco && !S.espaco.erro ? Math.max(0, Math.min(100, Math.round((Number(S.espaco.bytes) || 0) / limiteEspaco() * 100))) : 0;
+const espacoEstourado = () => !!(S.espaco && !S.espaco.erro && S.espaco.bytes >= limiteEspaco());
+const espacoCheio = () => !!(S.espaco && !S.espaco.erro && S.espaco.maxBytes && S.espaco.bytes / limiteEspaco() >= ESPACO_AVISO);
+async function salvarPlanoEspaco(g) {
+  try { await S.db.doc('config/geral').set({ ...S.cfg, espacoGB: g }); S.cfg = { ...S.cfg, espacoGB: g }; toast('Plano salvo'); render(); }
+  catch (e) { toast(dbErro(e)); }
+}
 async function apagarArquivosSoltos() {
   const s = S.espaco && S.espaco.soltos;
   if (!s || !s.lista.length) { toast('Nenhum arquivo solto'); return; }
@@ -188,10 +196,10 @@ function cartaoEspaco() {
     const e = S.espaco;
     if (!e) { fill(box, h('div', { class: 'muted small' }, 'Calculando o espaço usado...')); return; }
     if (e.erro) { fill(box, h('div', { class: 'notice info small' }, e.erro === 'sem_funcao_uso' ? 'Para ver o espaço usado, rode de novo o supabase/setup.sql no SQL Editor do Supabase.' : 'Não consegui ver o espaço usado agora.')); return; }
-    const pct = Math.min(100, Math.round(e.bytes / e.maxBytes * 100)), p = e.porPasta || {};
+    const pct = pctEspaco(), lim = limiteEspaco(), p = e.porPasta || {};
     const vendidos = vendidosComOriginais();
     fill(box,
-      h('div', { class: 'spread' }, h('b', null, `Fotos e vídeos: ${mbTxt(e.bytes)} de ${mbTxt(e.maxBytes)}`), h('span', { class: 'small muted' }, pct + '%')),
+      h('div', { class: 'spread' }, h('b', null, `Fotos e vídeos: ${mbTxt(e.bytes)} de ${mbTxt(lim)}`), h('span', { class: 'small muted' }, pct + '%')),
       h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Espaço usado', style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
         h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` })),
       h('div', { class: 'small muted' }, `Fotos do app ${mbTxt(p.fotos || 0)} · Fotos originais ${mbTxt(p.originais || 0)} · Vídeos ${mbTxt(p.videos || 0)}`),
@@ -199,7 +207,11 @@ function cartaoEspaco() {
         h('span', null, h('b', null, `${mbTxt(e.soltos.bytes)} são arquivos soltos`), ' (nenhum carro usa: sobras de envios que não terminaram ou de coisas já apagadas).'),
         S.admin ? h('button', { class: 'btn', type: 'button', onclick: apagarArquivosSoltos }, `Apagar soltos (${e.soltos.lista.length})`) : null)
         : e.soltosErro === 'sem_funcao_soltos' ? h('div', { class: 'small muted' }, 'Para ver arquivos soltos (que nenhum carro usa), rode de novo o supabase/setup.sql no SQL Editor do Supabase.') : null,
-      espacoCheio() ? h('div', { class: 'notice ' + (pct >= 90 ? 'bad' : 'warn') }, pct >= 90 ? 'O espaço está quase acabando: logo não vai dar para enviar fotos e vídeos. ' : 'O espaço passou de 80%. ', 'Para liberar: apague as fotos originais de carros vendidos há tempo (botão abaixo), exclua carros da Lixeira ou remova vídeos de carros vendidos.') : null,
+      espacoCheio() ? h('div', { class: 'notice ' + (pct >= 90 ? 'bad' : 'warn') }, espacoEstourado() ? `O espaço do plano está cheio: tem ${mbTxt(e.bytes)} guardados e o limite é ${mbTxt(lim)}, então novos envios podem falhar. Se o seu plano for maior, troque abaixo. ` : pct >= 90 ? 'O espaço está quase acabando: logo não vai dar para enviar fotos e vídeos. ' : 'O espaço passou de 80%. ', 'Para liberar: apague as fotos originais de carros vendidos há tempo (botão abaixo), exclua carros da Lixeira ou remova vídeos de carros vendidos.') : null,
+      S.admin ? h('div', { class: 'field' }, h('label', { for: 'c-espacoGB' }, 'Plano do Supabase (limite de fotos e vídeos)'),
+        h('select', { id: 'c-espacoGB', onchange: ev => salvarPlanoEspaco(Number(ev.target.value)) },
+          ...[[1, 'Grátis: 1 GB'], [100, 'Pro: 100 GB']].map(([v, l]) => h('option', { value: String(v), selected: lim === v * 1073741824 ? true : null }, l))),
+        h('div', { class: 'muted small' }, 'Confira o plano no painel do Supabase (Organization → Billing). A porcentagem usa esse limite.')) : null,
       S.admin && S.assets.deleteOriginal ? h('div', { class: 'actions' },
         h('button', { class: 'btn', disabled: vendidos.length ? null : true, onclick: liberarOriginaisVendidos },
           vendidos.length ? `Apagar originais de vendidos há mais de ${ORIGINAIS_DIAS} dias (${vendidos.length} ${vendidos.length === 1 ? 'carro' : 'carros'})` : `Nenhum vendido há mais de ${ORIGINAIS_DIAS} dias com originais`)) : null);

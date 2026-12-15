@@ -5,6 +5,7 @@
 // ---------- Padrões (podem ser alterados em Configurações) ----------
 const DEFAULT_CFG = {
   margemMin: 10,
+  espacoGB: 1,                                 // limite de fotos e vídeos do plano do Supabase em GB (1 = grátis, 100 = Pro)
   margemAlta: 30,                              // acima disso a margem aparece mesmo com o carro em estado regular ou ruim
   aviso: 'Texto de aviso de exemplo (na versão da empresa, cada loja escreve o seu).',
   listaAbertura: 'LISTA DE EXEMPLO',
