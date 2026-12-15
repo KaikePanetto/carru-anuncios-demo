@@ -128,6 +128,9 @@
     return ant[b.length];
   }
   const telefoneChave = t => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? d : ''; };
+  // Telefone já usado por OUTRO cadastro (o mesmo número não pode ficar em duas pessoas/empresas)
+  const mesmoTelefone = (a, b) => { const t = telefoneChave(a); return !!t && t === telefoneChave(b); };
+  const donoComTelefone = (lista, tel, ignorarId) => (lista || []).find(x => x && x._id !== ignorarId && mesmoTelefone(x.telefone, tel)) || null;
   function proprietariosParecidos(lista, p) {
     if (!nomeProprietario(p)) return [];
     const k = chaveProprietario(p), tel = telefoneChave(p.telefone), a = palavrasNome(p.nome), aj = a.join(' ');
@@ -924,7 +927,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, trocarValores, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietariosParecidos, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietariosParecidos, mesmoTelefone, donoComTelefone, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

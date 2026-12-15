@@ -535,6 +535,7 @@ function diffHistorico(antes, depois) {
   return out;
 }
 function dbErro(e) {
+  if (e && e.code === 'telefone_repetido') return `Esse telefone já é de ${e.nome}. Use esse cadastro ou corrija o telefone.`;
   if (e && e.code === 'quota_exceeded') return 'O banco atingiu o limite. Apague carros antigos da lixeira e tente de novo.';
   if (e && e.code === 'invalid_argument') return 'Não consegui salvar. Sua sessão pode ter expirado: saia e entre de novo.';
   if (e && e.code === 'no_db') return 'Sem conexão com o banco de dados. Verifique a internet e tente de novo.';
@@ -590,10 +591,14 @@ async function salvarProprietario(dados, idAtual) {
   let alvo = idAtual && S.proprietarios.get(idAtual);
   if (alvo && RG.chaveProprietario(alvo) !== RG.chaveProprietario(p)) alvo = null;   // trocou o nome ou o tipo: é outro dono
   if (!alvo) alvo = RG.acharProprietario(listaDonos(), p);
+  // O mesmo telefone não pode ficar em dois cadastros (só barra quando o telefone muda, para não travar repetidos antigos)
+  const dono = alvo && !RG.mesmoTelefone(p.telefone, alvo.telefone) && RG.donoComTelefone(listaDonos(), p.telefone, alvo._id);
+  if (dono) throw { code: 'telefone_repetido', nome: dono.nome };
   // Nome parecido com alguém do cadastro: pergunta antes de criar outro (dois nomes da mesma pessoa atrapalham os relatórios)
   if (!alvo) {
     const parecidos = RG.proprietariosParecidos(listaDonos(), p);
     const usar = parecidos.length ? await perguntarParecido(p, parecidos) : null;
+    if (usar === 'corrigir') throw { code: 'telefone_repetido', nome: RG.donoComTelefone(parecidos, p.telefone).nome };
     if (usar && S.proprietarios.get(usar)) {
       const x = S.proprietarios.get(usar);
       // quem chamou guarda "dados": passa a ter o nome do cadastro escolhido (o telefone de lá vale, se tiver)
@@ -623,15 +628,19 @@ async function salvarProprietario(dados, idAtual) {
 }
 // Janela: "Já tem alguém parecido no cadastro". Devolve o id escolhido ou null (é outra pessoa).
 function perguntarParecido(p, parecidos) {
+  const doTel = RG.donoComTelefone(parecidos, p.telefone);   // telefone repetido: não deixa criar outro com o mesmo número
   return new Promise(res => {
     const fechar = v => { ov.remove(); res(v); };
     const ov = h('div', { class: 'overlay' },
       h('div', { class: 'dialog stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Nome parecido no cadastro' },
         h('h2', null, 'Já tem alguém parecido'),
+        doTel ? h('p', { class: 'notice bad', style: 'margin:0' }, `O telefone ${p.telefone} já é de ${doTel.nome}. O mesmo número não pode ficar em dois cadastros.`) : null,
         h('p', { class: 'muted', style: 'margin:0' }, `"${RG.nomeProprietario(p)}" parece com ${parecidos.length === 1 ? 'este cadastro' : 'estes cadastros'}. Se for a mesma pessoa ou empresa, use o cadastro que já existe para não repetir o nome nos relatórios.`),
         ...parecidos.map(x => h('button', { type: 'button', class: 'btn', style: 'justify-content:flex-start;text-align:left', onclick: () => fechar(x._id) },
           'Usar ', h('b', null, x.nome), ` · ${x.tipo === 'PJ' ? 'empresa' : 'pessoa'}${x.telefone ? ' · ' + x.telefone : ''}`)),
-        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn primary', onclick: () => fechar(null) }, 'É outra pessoa, criar novo'))));
+        h('div', { class: 'actions end' }, doTel
+          ? h('button', { type: 'button', class: 'btn ghost', onclick: () => fechar('corrigir') }, 'Voltar e corrigir o telefone')
+          : h('button', { type: 'button', class: 'btn primary', onclick: () => fechar(null) }, 'É outra pessoa, criar novo'))));
     document.body.append(ov);
     const b = ov.querySelector('button'); if (b) b.focus();
   });
@@ -642,6 +651,8 @@ async function editarCadastroDono(id, dados) {
   if (!p || !antigo) return false;
   const outro = RG.acharProprietario(listaDonos().filter(x => x._id !== id), p);
   if (outro) { toast(`Já existe "${outro.nome}" no cadastro`); return false; }
+  const doTel = RG.donoComTelefone(listaDonos(), p.telefone, id);
+  if (doTel) { toast(`O telefone ${p.telefone} já é de "${doTel.nome}"`); return false; }
   const novo = { tipo: p.tipo, nome: p.nome, telefone: p.telefone, responsavel: p.tipo === 'PJ' ? p.responsavel : '', atualizadoEm: nowISO() };
   await colDonos().doc(id).update(novo);
   S.proprietarios.set(id, Object.assign({}, antigo, novo));
