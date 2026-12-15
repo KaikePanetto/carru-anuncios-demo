@@ -17,6 +17,13 @@ const fornecedorDaOpcao = o => (o && o.fornecedorId && S.proprietarios.get(o.for
 const fornecedorDaCons = x => fornecedorDaOpcao(x);
 const nomeCarroCons = c => [c && c.marca, c && c.modelo].filter(Boolean).join(' ').trim();
 const carroDaCons = x => nomeCarroCons(x && x.carro);
+// "Onix LT 2020" + ano "2020" → "Onix LT 2020" (não repete o ano que já está no nome; "2019/20" conta se o nome tiver 2019 ou 2020)
+function comAno(nome, ano) {
+  nome = String(nome || '').trim(); ano = String(ano || '').trim();
+  if (!ano) return nome; if (!nome) return ano;
+  const anos = (ano.match(/\d{2,4}/g) || []).map(a => a.length === 2 ? '20' + a : a);
+  return anos.some(a => new RegExp('(^|\\D)' + a + '(\\D|$)').test(nome)) || nome.includes(ano) ? nome : nome + ' ' + ano;
+}
 const temCarroOpcao = o => !!(o && o.carro && (nomeCarroCons(o.carro) || o.carro.ano || String(o.carro.texto || '').trim() || (o.carro.fotos || []).length || (o.carro.videos || []).length));
 // Opções de carro (consultorias antigas tinham um carro só, em `carro` + `fornecedor`)
 function opcoesDaCons(x) {
@@ -63,7 +70,7 @@ function cardCons(x) {
     h('button', { class: 'car cons-cli', onclick: () => go('consultoria', { consId: x._id }) },
       h('div', { style: 'min-width:0' },
         h('div', { class: 'name' }, RG.nomeProprietario(cl) || 'Cliente sem nome'),
-        h('div', { class: 'sub' }, c ? 'Comprou: ' + ([nomeCarroCons(c), c.ano].filter(Boolean).join(' ') || 'carro') : 'Procura: ' + (x.procura || 'não informado')),
+        h('div', { class: 'sub' }, c ? 'Comprou: ' + (comAno(nomeCarroCons(c), c.ano) || 'carro') : 'Procura: ' + (x.procura || 'não informado')),
         h('div', { class: 'price' }, c && parseNum(c.valor) ? fmtR(c.valor) : parseNum(x.valorMax) ? 'Até ' + fmtR(x.valorMax) : 'Sem valor máximo'),
         cl && cl.telefone ? h('div', { class: 'sub' }, cl.telefone) : null,
         h('div', { class: 'chips' }, chipsCons(x)))),
@@ -107,7 +114,7 @@ const pessoaCons = (p, vazio) => {
   return h('div', null, h('b', null, p.nome), p.tipo === 'PJ' ? ' · Empresa' : '', p.telefone ? h('div', { class: 'small' }, w ? h('a', { href: w, target: '_blank', rel: 'noopener' }, p.telefone) : p.telefone) : null,
     p.responsavel ? h('div', { class: 'small muted' }, 'Responsável: ' + p.responsavel) : null);
 };
-const nomeOpcao = (o, i) => [nomeCarroCons(o.carro), o.carro && o.carro.ano].filter(Boolean).join(' ') || `Opção ${i + 1}`;
+const nomeOpcao = (o, i) => comAno(nomeCarroCons(o.carro), o.carro && o.carro.ano) || `Opção ${i + 1}`;
 // Painel de um carro de opção: fotos, mensagem para o cliente, fornecedor e o botão "Cliente comprou este carro"
 function painelOpcao(x, o, i, semBotoes) {
   const c = o.carro || {}, midia = midiaDoCarro(c), nome = nomeCarroCons(c) || 'Carro sem nome', fotos = c.fotos || [];
@@ -201,7 +208,7 @@ function vConsultoria() {
           kv('Até', parseNum(x.valorMax) ? fmtR(x.valorMax) : null),
           kv('Carros de opção', ops.length ? String(ops.length) : 'nenhum ainda'),
           fechada ? [kv('Concluída em', x.fechadaEm ? new Date(x.fechadaEm).toLocaleDateString('pt-BR') : null),
-            kv('Carro comprado', [nomeCarroCons(c), c.versao, c.ano].filter(Boolean).join(' ') || null),
+            kv('Carro comprado', comAno([nomeCarroCons(c), c.versao].filter(Boolean).join(' '), c.ano) || null),
             kv('Fornecedor', RG.nomeProprietario(fornecedorDaOpcao(esc || x)) || null)] : null,
           fechada && !pendente ? [kv('Vendido por', parseNum(c.valor) != null ? fmtR(c.valor) : null),
             kv('Comissão do cliente', parseNum(x.comissaoCliente) != null ? fmtR(x.comissaoCliente) : null),
@@ -264,7 +271,7 @@ function dadosConclusaoCons(x, opts = {}) {
   const campo = (k, label, dica) => h('div', { class: 'field' }, h('label', { for: 'fc-' + k }, label),
     h('input', { id: 'fc-' + k, type: 'text', inputmode: 'numeric', value: st[k] == null ? '' : fmtN(st[k]), oninput: e => { st[k] = parseNum(e.target.value); atualiza(); }, onblur: e => { if (st[k] != null) e.target.value = fmtN(st[k]); } }),
     dica ? h('div', { class: 'muted small' }, dica) : null);
-  const cl = clienteDaCons(x), nomeCarro = [nomeCarroCons(carroAtual), carroAtual.ano].filter(Boolean).join(' ') || 'carro';
+  const cl = clienteDaCons(x), nomeCarro = comAno(nomeCarroCons(carroAtual), carroAtual.ano) || 'carro';
   return new Promise(res => {
     const fechar = v => { ov.remove(); res(v); };
     const ok = async () => {
