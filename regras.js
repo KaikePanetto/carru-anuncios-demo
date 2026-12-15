@@ -113,6 +113,34 @@
   // Mesmo tipo e mesmo nome (sem diferenciar acentos e maiúsculas) = mesmo proprietário
   const chaveProprietario = p => nomeProprietario(p) ? tipoProprietario(p) + ':' + normTxt(nomeProprietario(p)) : '';
   const acharProprietario = (lista, p) => { const k = chaveProprietario(p); return k ? (lista || []).find(x => chaveProprietario(x) === k) || null : null; };
+  // Cadastros PARECIDOS com p (não iguais): mesmo telefone, mesmo nome com PF/PJ trocado, nome com ou sem "da/de/dos",
+  // um nome contido no outro (pelo menos 2 palavras) ou erro de digitação pequeno. Para perguntar antes de criar um repetido.
+  const PALAVRAS_LIGA = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  const palavrasNome = n => normTxt(n).split(' ').filter(w => w && !PALAVRAS_LIGA.has(w));
+  function distancia(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let ant = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const at = [i];
+      for (let j = 1; j <= b.length; j++) at[j] = Math.min(ant[j] + 1, at[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      ant = at;
+    }
+    return ant[b.length];
+  }
+  const telefoneChave = t => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? d : ''; };
+  function proprietariosParecidos(lista, p) {
+    if (!nomeProprietario(p)) return [];
+    const k = chaveProprietario(p), tel = telefoneChave(p.telefone), a = palavrasNome(p.nome), aj = a.join(' ');
+    return (lista || []).filter(x => {
+      if (!x || !nomeProprietario(x) || chaveProprietario(x) === k) return false;   // igual é tratado à parte (vira o mesmo cadastro)
+      if (tel && telefoneChave(x.telefone) === tel) return true;
+      const b = palavrasNome(x.nome), bj = b.join(' ');
+      if (aj && aj === bj) return true;                                    // "João da Silva" = "Joao Silva", ou PF/PJ trocado
+      const [menor, maior] = a.length <= b.length ? [a, b] : [b, a];
+      if (menor.length >= 2 && menor.every(w => maior.includes(w))) return true;   // "João Silva" dentro de "João Pedro Silva"
+      return aj.length >= 6 && distancia(aj, bj) <= (aj.length >= 12 ? 2 : 1);     // erro de digitação
+    }).slice(0, 3);
+  }
   // Mesma pessoa/empresa: mesmo cadastro (id) ou mesmo tipo e nome. Usado para avisar quando o comprador é o dono do próprio carro.
   const mesmaPessoa = (a, aId, b, bId) => !!((aId && bId && aId === bId) || (chaveProprietario(a) && chaveProprietario(a) === chaveProprietario(b)));
   // Busca por nome, responsável ou telefone
@@ -898,7 +926,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, trocarValores, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, mesmaPessoa, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietariosParecidos, mesmaPessoa, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

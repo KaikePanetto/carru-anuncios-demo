@@ -593,6 +593,17 @@ async function salvarProprietario(dados, idAtual) {
   let alvo = idAtual && S.proprietarios.get(idAtual);
   if (alvo && RG.chaveProprietario(alvo) !== RG.chaveProprietario(p)) alvo = null;   // trocou o nome ou o tipo: é outro dono
   if (!alvo) alvo = RG.acharProprietario(listaDonos(), p);
+  // Nome parecido com alguém do cadastro: pergunta antes de criar outro (dois nomes da mesma pessoa atrapalham os relatórios)
+  if (!alvo) {
+    const parecidos = RG.proprietariosParecidos(listaDonos(), p);
+    const usar = parecidos.length ? await perguntarParecido(p, parecidos) : null;
+    if (usar && S.proprietarios.get(usar)) {
+      const x = S.proprietarios.get(usar);
+      // quem chamou guarda "dados": passa a ter o nome do cadastro escolhido (o telefone de lá vale, se tiver)
+      Object.assign(dados, { tipo: x.tipo, nome: x.nome, telefone: x.telefone || p.telefone || '', responsavel: x.responsavel || p.responsavel || '' });
+      return salvarProprietario(dados, usar);
+    }
+  }
   const agora = nowISO();
   if (alvo) {
     const mud = {};
@@ -612,6 +623,21 @@ async function salvarProprietario(dados, idAtual) {
   await colDonos().doc(id).set(novo);
   S.proprietarios.set(id, Object.assign({ _id: id }, novo));
   return id;
+}
+// Janela: "Já tem alguém parecido no cadastro". Devolve o id escolhido ou null (é outra pessoa).
+function perguntarParecido(p, parecidos) {
+  return new Promise(res => {
+    const fechar = v => { ov.remove(); res(v); };
+    const ov = h('div', { class: 'overlay' },
+      h('div', { class: 'dialog stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Nome parecido no cadastro' },
+        h('h2', null, 'Já tem alguém parecido'),
+        h('p', { class: 'muted', style: 'margin:0' }, `"${RG.nomeProprietario(p)}" parece com ${parecidos.length === 1 ? 'este cadastro' : 'estes cadastros'}. Se for a mesma pessoa ou empresa, use o cadastro que já existe para não repetir o nome nos relatórios.`),
+        ...parecidos.map(x => h('button', { type: 'button', class: 'btn', style: 'justify-content:flex-start;text-align:left', onclick: () => fechar(x._id) },
+          'Usar ', h('b', null, x.nome), ` · ${x.tipo === 'PJ' ? 'empresa' : 'pessoa'}${x.telefone ? ' · ' + x.telefone : ''}`)),
+        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'btn primary', onclick: () => fechar(null) }, 'É outra pessoa, criar novo'))));
+    document.body.append(ov);
+    const b = ov.querySelector('button'); if (b) b.focus();
+  });
 }
 // Corrige o cadastro (pode trocar nome e tipo) e atualiza a cópia em todos os carros dessa pessoa/empresa
 async function editarCadastroDono(id, dados) {
