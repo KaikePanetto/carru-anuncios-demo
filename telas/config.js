@@ -207,6 +207,9 @@ async function liberarOriginaisVendidos() {
   toast(`${ok} ${ok === 1 ? 'foto original apagada' : 'fotos originais apagadas'}`);
   await carregarEspaco(true); render();
 }
+// Barra de uso de 0 a 100% (verde, amarela a partir de 80%, vermelha a partir de 90%)
+const barraEspaco = (pct, rotulo) => h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': rotulo, style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
+  h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` }));
 function cartaoEspaco() {
   const box = h('div', { class: 'stack' });
   const desenhar = () => {
@@ -215,12 +218,16 @@ function cartaoEspaco() {
     if (e.erro) { fill(box, h('div', { class: 'notice info small' }, e.erro === 'sem_funcao_uso' ? 'Para ver o espaço usado, rode de novo o supabase/setup.sql no SQL Editor do Supabase.' : 'Não consegui ver o espaço usado agora.')); return; }
     const pct = pctEspaco(), lim = limiteEspaco(), p = e.porPasta || {};
     const vendidos = vendidosComOriginais();
+    // Com o Cloudflare R2 ligado, o Supabase guarda só as fotos do app: cada lugar tem a sua barra
+    const r2 = !!(S.assets.r2Ativo && S.assets.r2Ativo()), pctR2 = e.r2 ? Math.max(0, Math.min(100, Math.round(e.r2.bytes / e.r2.maxBytes * 100))) : 0;
+    const partes = [['Fotos do app', p.fotos], ['Fotos originais', p.originais], ['Vídeos', p.videos]].filter(([n, b]) => !r2 || n === 'Fotos do app' || b > 0);
     fill(box,
-      h('div', { class: 'spread' }, h('b', null, `Fotos e vídeos: ${mbTxt(e.bytes)} de ${mbTxt(lim)}`), h('span', { class: 'small muted' }, pct + '%')),
-      h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Espaço usado', style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
-        h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` })),
-      h('div', { class: 'small muted' }, `Fotos do app ${mbTxt(p.fotos || 0)} · Fotos originais ${mbTxt(p.originais || 0)} · Vídeos ${mbTxt(p.videos || 0)}`),
-      e.r2 ? h('div', { class: 'small' }, h('b', null, `Cloudflare R2 (vídeos e fotos originais): ${mbTxt(e.r2.bytes)} de ${mbTxt(e.r2.maxBytes)} grátis`)) : null,
+      h('div', { class: 'spread' }, h('b', null, r2 ? `Supabase (fotos do app): ${mbTxt(e.bytes)} de ${mbTxt(lim)}` : `Fotos e vídeos: ${mbTxt(e.bytes)} de ${mbTxt(lim)}`), h('span', { class: 'small muted' }, pct + '%')),
+      barraEspaco(pct, r2 ? 'Espaço usado no Supabase' : 'Espaço usado'),
+      h('div', { class: 'small muted' }, partes.map(([n, b]) => `${n} ${mbTxt(b || 0)}`).join(' · ')),
+      e.r2 ? [
+        h('div', { class: 'spread' }, h('b', null, `Cloudflare (vídeos e fotos originais): ${mbTxt(e.r2.bytes)} de ${mbTxt(e.r2.maxBytes)}`), h('span', { class: 'small muted' }, pctR2 + '%')),
+        barraEspaco(pctR2, 'Espaço usado no Cloudflare')] : null,
       movendoR2 ? h('div', { class: 'notice info small', id: 'progresso-r2' }, textoMovendoR2())
         : S.admin && S.assets.r2Ativo && S.assets.r2Ativo() && (p.videos || 0) + (p.originais || 0) > 0 ? h('div', { class: 'notice info small spread' },
           h('span', null, h('b', null, `${mbTxt((p.videos || 0) + (p.originais || 0))} de vídeos e fotos originais ainda estão no Supabase.`), ' Leve para o Cloudflare R2 para liberar o espaço do Supabase.'),
@@ -231,7 +238,8 @@ function cartaoEspaco() {
         S.admin ? h('button', { class: 'btn', type: 'button', onclick: apagarArquivosSoltos }, `Apagar soltos (${e.soltos.lista.length})`) : null)
         : e.soltosErro === 'sem_funcao_soltos' ? h('div', { class: 'small muted' }, 'Para ver arquivos soltos (que nenhum carro usa), rode de novo o supabase/setup.sql no SQL Editor do Supabase.') : null,
       espacoCheio() ? h('div', { class: 'notice ' + (pct >= 90 ? 'bad' : 'warn') }, espacoEstourado() ? `O espaço do plano está cheio: tem ${mbTxt(e.bytes)} guardados e o limite é ${mbTxt(lim)}, então novos envios podem falhar. Se o seu plano for maior, troque abaixo. ` : pct >= 90 ? 'O espaço está quase acabando: logo não vai dar para enviar fotos e vídeos. ' : 'O espaço passou de 80%. ', 'Para liberar: apague as fotos originais de carros vendidos há tempo (botão abaixo), exclua carros da Lixeira ou remova vídeos de carros vendidos.') : null,
-      S.admin ? h('div', { class: 'field' }, h('label', { for: 'c-espacoGB' }, 'Plano do Supabase (limite de fotos e vídeos)'),
+      // Com o R2 ligado não faz sentido pagar mais espaço no Supabase: o seletor só aparece se já estiver no Pro
+      S.admin && (!r2 || lim > 1073741824) ? h('div', { class: 'field' }, h('label', { for: 'c-espacoGB' }, 'Plano do Supabase (limite de fotos e vídeos)'),
         h('select', { id: 'c-espacoGB', onchange: ev => salvarPlanoEspaco(Number(ev.target.value)) },
           ...[[1, 'Grátis: 1 GB'], [100, 'Pro: 100 GB']].map(([v, l]) => h('option', { value: String(v), selected: lim === v * 1073741824 ? true : null }, l))),
         h('div', { class: 'muted small' }, 'Confira o plano no painel do Supabase (Organization → Billing). A porcentagem usa esse limite.')) : null,
