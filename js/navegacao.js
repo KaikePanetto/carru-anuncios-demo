@@ -80,7 +80,8 @@ function render() {
   if (S.view === 'estoque' && S.admin && typeof carregarEspaco === 'function') try {
     if (!S.espaco || Date.now() - S.espaco.em > 600000) carregarEspaco().then(() => { if (espacoCheio() && S.view === 'estoque') render(); });
     if (espacoCheio()) app.append(h('div', { class: 'notice warn spread', style: 'margin-bottom:12px' },
-      h('span', null, h('b', null, `Espaço de fotos e vídeos em ${Math.round(S.espaco.bytes / S.espaco.maxBytes * 100)}%.`), ' Libere espaço antes que os envios parem.'),
+      h('span', null, h('b', null, `Espaço de fotos e vídeos em ${Math.round(S.espaco.bytes / S.espaco.maxBytes * 100)}% (${mbTxt(S.espaco.bytes)} de ${mbTxt(S.espaco.maxBytes)}).`),
+        S.espaco.soltos && S.espaco.soltos.bytes >= 1048576 ? ` Desse total, ${mbTxt(S.espaco.soltos.bytes)} são arquivos soltos que nenhum carro usa: dá para apagar em Configurações.` : ' Libere espaço antes que os envios parem.'),
       h('button', { class: 'btn', onclick: () => go('config') }, 'Ver espaço')));
   } catch (e) { console.error(e); }
   // Aviso no estoque quando o relatório automático do mês que passou fica pronto

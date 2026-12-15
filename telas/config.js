@@ -152,9 +152,22 @@ async function carregarEspaco(forcar) {
   if (!forcar && S.espaco && Date.now() - S.espaco.em < 600000) return S.espaco;
   try { const r = await S.assets.list(); const u = r && r.usage; S.espaco = u && u.maxBytes ? Object.assign({ em: Date.now() }, u) : { em: Date.now(), erro: 'sem_dados' }; }
   catch (e) { S.espaco = { em: Date.now(), erro: (e && e.code) || 'erro' }; }
+  // Arquivos soltos (que nenhum carro usa): entram no total, então o aviso explica quanto dá para liberar
+  if (!S.espaco.erro && S.assets.soltos) try {
+    const l = await S.assets.soltos();
+    S.espaco.soltos = { lista: l, bytes: l.reduce((a, x) => a + (Number(x.s) || 0), 0) };
+  } catch (e) { S.espaco.soltosErro = (e && e.code) || 'erro'; }
   return S.espaco;
 }
 const espacoCheio = () => !!(S.espaco && S.espaco.maxBytes && S.espaco.bytes / S.espaco.maxBytes >= ESPACO_AVISO);
+async function apagarArquivosSoltos() {
+  const s = S.espaco && S.espaco.soltos;
+  if (!s || !s.lista.length) { toast('Nenhum arquivo solto'); return; }
+  if (!await confirmBox('Apagar arquivos soltos?', `${s.lista.length} ${s.lista.length === 1 ? 'arquivo' : 'arquivos'} (${mbTxt(s.bytes)}) que nenhum carro, consultoria ou relatório usa: sobras de envios que não terminaram ou de coisas já apagadas. Os carros não mudam. Não dá para desfazer.`, 'Apagar soltos', true)) return;
+  try { const r = await S.assets.apagarSoltos(s.lista); toast(`${r.apagados} ${r.apagados === 1 ? 'arquivo apagado' : 'arquivos apagados'}`); }
+  catch (e) { toast('Não consegui apagar agora. Tente de novo.'); }
+  await carregarEspaco(true); render();
+}
 // Carros vendidos há mais de ORIGINAIS_DIAS dias que ainda têm fotos originais guardadas
 const vendidosComOriginais = () => [...(S.cars instanceof Map ? S.cars.values() : S.cars || [])].filter(c => c.status === 'vendido' && c.vendidoEm && Date.now() - Date.parse(c.vendidoEm) > ORIGINAIS_DIAS * 864e5 && Object.keys(c.fotosOriginais || {}).length);
 async function liberarOriginaisVendidos() {
@@ -182,6 +195,10 @@ function cartaoEspaco() {
       h('div', { role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Espaço usado', style: 'height:10px;border-radius:6px;background:var(--line);overflow:hidden' },
         h('div', { style: `height:100%;width:${pct}%;background:${pct >= 90 ? 'var(--bad)' : pct >= ESPACO_AVISO * 100 ? 'var(--warn)' : 'var(--good)'}` })),
       h('div', { class: 'small muted' }, `Fotos do app ${mbTxt(p.fotos || 0)} · Fotos originais ${mbTxt(p.originais || 0)} · Vídeos ${mbTxt(p.videos || 0)}`),
+      e.soltos && e.soltos.bytes ? h('div', { class: 'notice info small spread' },
+        h('span', null, h('b', null, `${mbTxt(e.soltos.bytes)} são arquivos soltos`), ' (nenhum carro usa: sobras de envios que não terminaram ou de coisas já apagadas).'),
+        S.admin ? h('button', { class: 'btn', type: 'button', onclick: apagarArquivosSoltos }, `Apagar soltos (${e.soltos.lista.length})`) : null)
+        : e.soltosErro === 'sem_funcao_soltos' ? h('div', { class: 'small muted' }, 'Para ver arquivos soltos (que nenhum carro usa), rode de novo o supabase/setup.sql no SQL Editor do Supabase.') : null,
       espacoCheio() ? h('div', { class: 'notice ' + (pct >= 90 ? 'bad' : 'warn') }, pct >= 90 ? 'O espaço está quase acabando: logo não vai dar para enviar fotos e vídeos. ' : 'O espaço passou de 80%. ', 'Para liberar: apague as fotos originais de carros vendidos há tempo (botão abaixo), exclua carros da Lixeira ou remova vídeos de carros vendidos.') : null,
       S.admin && S.assets.deleteOriginal ? h('div', { class: 'actions' },
         h('button', { class: 'btn', disabled: vendidos.length ? null : true, onclick: liberarOriginaisVendidos },
