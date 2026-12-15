@@ -155,7 +155,7 @@ function vendaBox(c, opts = {}) {
       const parte = ov && ov.querySelector('[data-parte="venda-carru"]'); if (parte) parte.style.display = st.porFora ? 'none' : '';
       if (btOk) btOk.textContent = st.porFora ? 'Confirmar venda por fora' : 'Confirmar venda';
     }
-    const ok = async () => {
+    const ok = () => {
       if (st.porFora) { close({ porFora: true }); return; }
       if (st.valor == null || st.valor <= 0) { toast('Informe o valor da venda'); return; }
       if (st.comissao != null && st.comissao > st.valor) { toast('A comissão não pode ser maior que o valor da venda'); return; }
@@ -163,9 +163,6 @@ function vendaBox(c, opts = {}) {
       if (RG.somaDestinos(ds) - (st.comissao || 0) > 0.009) { toast('A divisão entre as contas passou do valor da comissão'); return; }
       const temComprador = st.verComprador && RG.temProprietario(st.comprador);
       if (temComprador) { const erros = RG.validarProprietario(st.comprador); if (erros.length) { toast(erros[0] + ' do comprador'); return; } }
-      // Comprador igual ao dono do próprio carro: quase sempre é a pessoa errada escolhida na lista
-      if (temComprador && !opts.combo && c && RG.mesmaPessoa(c.proprietario, c.proprietarioId, st.comprador, st.compradorId)
-        && !await confirmBox('Comprador é o próprio dono?', `${RG.nomeProprietario(st.comprador)} é o proprietário deste carro e está como comprador. É isso mesmo?`, 'Sim, é isso')) return;
       const fim = (compradorId, comprador) => close({ valorVenda: st.valor, comissao: st.comissao, gastos: st.gastos, destinos: ds, compradorId, comprador });
       if (!temComprador) { fim(null, null); return; }
       // grava (ou acha) o comprador no cadastro de pessoas e empresas
