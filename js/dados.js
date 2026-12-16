@@ -547,7 +547,7 @@ function dbErro(e) {
 // Ficam só no app (com login): nunca vão para a IA, anúncios ou planilha ao vivo.
 const colDonos = () => S.db.collection('proprietarios');
 const listaDonos = () => [...S.proprietarios.values()].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
-const rotuloDono = p => `${p.nome || 'Sem nome'} · ${p.tipo === 'PJ' ? 'Empresa' : 'Pessoa física'}` + (p.telefone ? ' · ' + p.telefone : '');
+const rotuloDono = p => `${p.nome || 'Sem nome'} · ${p.tipo === 'PJ' ? 'Empresa' : 'Pessoa física'}` + (p.tipo === 'PJ' && p.responsavel ? ' · resp. ' + p.responsavel : '') + (p.telefone ? ' · ' + p.telefone : '');
 // Dados atuais do dono do carro: o cadastro (se existir) ou a cópia guardada no carro
 const donoDoCarro = c => (c && c.proprietarioId && S.proprietarios.get(c.proprietarioId)) || (c && c.proprietario) || null;
 const carrosDoDono = id => [...S.cars.values()].filter(c => !c.deletadoEm && c.proprietarioId === id);
@@ -574,14 +574,39 @@ function camposDono(p, aoMudar, prefixo = 'p') {
       campo('telefone', 'Telefone', '27 99999-9999', true),
       pj ? campo('responsavel', 'Nome do responsável', 'Quem responde pela empresa') : null));
 }
-// Lista para escolher alguém já cadastrado
-function escolherDono(idAtual, aoEscolher, id = 'p-cadastro') {
-  const lista = listaDonos();
+// Escolher alguém já cadastrado: campo onde se digita e a lista vai filtrando (nome da pessoa ou da empresa,
+// responsável da empresa ou telefone). filtro (opcional) limita quem aparece, ex.: só pessoa física.
+function escolherDono(idAtual, aoEscolher, id = 'p-cadastro', filtro) {
+  const lista = listaDonos().filter(x => !filtro || filtro(x));
   if (!lista.length) return null;
-  return h('div', { class: 'field' }, h('label', { for: id }, 'Escolher do cadastro'),
-    h('select', { id, onchange: e => { const x = S.proprietarios.get(e.target.value); if (x) aoEscolher(x); } },
-      h('option', { value: '' }, `Pessoas e empresas já cadastradas (${lista.length})`),
-      lista.map(x => h('option', { value: x._id, selected: x._id === idAtual ? 'selected' : null }, rotuloDono(x)))));
+  const atual = idAtual && S.proprietarios.get(idAtual);
+  const caixa = h('div', { class: 'sugestoes', role: 'listbox', id: id + '-lista', hidden: true });
+  let achados = [], marcado = -1;
+  const escolher = x => { inp.value = x.nome; fechar(); aoEscolher(x); };
+  const fechar = () => { caixa.hidden = true; inp.setAttribute('aria-expanded', 'false'); };
+  const desenhar = () => {
+    achados = RG.buscarProprietarios(lista, inp.value).slice(0, 8);
+    marcado = Math.min(marcado, achados.length - 1);
+    caixa.replaceChildren(...(achados.length ? achados.map((x, i) => h('div', {
+      class: 'sugestao', role: 'option', 'aria-selected': String(i === marcado),
+      onmousedown: e => { e.preventDefault(); escolher(x); }
+    }, h('b', null, x.nome || 'Sem nome'), h('span', { class: 'muted' }, ' · ' + [x.tipo === 'PJ' ? 'Empresa' : 'Pessoa', x.tipo === 'PJ' && x.responsavel ? 'resp. ' + x.responsavel : '', x.telefone].filter(Boolean).join(' · '))))
+      : [h('div', { class: 'sugestao muted' }, 'Ninguém encontrado. Preencha os campos abaixo para cadastrar.')]));
+    caixa.hidden = false; inp.setAttribute('aria-expanded', 'true');
+  };
+  const inp = h('input', {
+    id, type: 'search', autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-lista',
+    placeholder: `Digite nome, empresa, responsável ou telefone (${lista.length} no cadastro)`, value: atual ? atual.nome : '',
+    oninput: () => { marcado = -1; desenhar(); },
+    onfocus: e => { e.target.select(); marcado = -1; desenhar(); },
+    onblur: fechar,
+    onkeydown: e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (caixa.hidden) desenhar(); marcado = Math.max(0, Math.min(achados.length - 1, marcado + (e.key === 'ArrowDown' ? 1 : -1))); desenhar(); }
+      else if (e.key === 'Enter') { e.preventDefault(); const x = achados[marcado >= 0 ? marcado : 0]; if (!caixa.hidden && x) escolher(x); }
+      else if (e.key === 'Escape') fechar();
+    }
+  });
+  return h('div', { class: 'field busca-dono' }, h('label', { for: id }, 'Escolher do cadastro'), inp, caixa);
 }
 
 // Grava no cadastro e devolve o id. Mesmo tipo + mesmo nome = mesma pessoa/empresa (atualiza o telefone/responsável).

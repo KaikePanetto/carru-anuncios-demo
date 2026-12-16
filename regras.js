@@ -128,6 +128,21 @@
     return ant[b.length];
   }
   const telefoneChave = t => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? d : ''; };
+  // Busca no cadastro enquanto digita: cada palavra precisa aparecer no nome (pessoa ou empresa) ou no responsável;
+  // número com 3+ dígitos também procura no telefone. Quem começa com o termo vem primeiro.
+  function buscarProprietarios(lista, termo) {
+    const t = normTxt(termo), dig = soDigitos(termo);
+    if (!t) return (lista || []).slice();
+    const palavras = t.split(' ');
+    const achados = (lista || []).filter(x => {
+      if (!x) return false;
+      const alvo = normTxt([x.nome, x.responsavel].filter(Boolean).join(' '));
+      if (palavras.every(w => alvo.includes(w))) return true;
+      return dig.length >= 3 && soDigitos(x.telefone).includes(dig);
+    });
+    const comeca = x => normTxt(x.nome).startsWith(t) || normTxt(x.responsavel).startsWith(t) ? 0 : 1;
+    return achados.map((x, i) => [x, i]).sort((a, b) => comeca(a[0]) - comeca(b[0]) || a[1] - b[1]).map(a => a[0]);
+  }
   // Telefone já usado por OUTRO cadastro (o mesmo número não pode ficar em duas pessoas/empresas)
   const mesmoTelefone = (a, b) => { const t = telefoneChave(a); return !!t && t === telefoneChave(b); };
   const donoComTelefone = (lista, tel, ignorarId) => (lista || []).find(x => x && x._id !== ignorarId && mesmoTelefone(x.telefone, tel)) || null;
@@ -927,7 +942,7 @@
 
   g.CARRU_REGRAS = {
     normTxt, semRepetir, trocarValores, num, dias, chaveMes, rotuloMes, mesAnterior, limitesMes, limitesSemana, periodo, noPeriodo,
-    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietariosParecidos, mesmoTelefone, donoComTelefone, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
+    TIPOS, ESTOQUES, TIPOS_CONTA, STATUS_CONSULTORIA, comissaoDaConsultoria, movimentoConsultoria, consultoriasEfetivas, resumoConsultorias, normalizarPlaca, placaValida, formatarPlaca, separarModeloFipe, corrigirPortugues, corrigirCamposIA, limparFrasesIA, pareceTextoPronto, marcarValores, soDigitos, formatarTelefone, temProprietario, nomeProprietario, tipoProprietario, validarProprietario, normalizarProprietario, chaveProprietario, acharProprietario, proprietariosParecidos, buscarProprietarios, mesmoTelefone, donoComTelefone, proprietarioCombina, vendasPorProprietario, vendasPorComprador, vendasPorPessoa, normalizarDestinos, somaDestinos, distribuirComissao, escalarDestinos, textoDestinos, somaTipo, inicioDoCarro, movimento, lucroDaVenda, ajustarVenda, vendaAtualDoCarro, movimentosIniciais, vendasEfetivas, ordenar,
     resumo, comissoesPorConta, porMes, ranking, estoqueAtual, variacao, textoFechamento, indicadores, criarRelatorio, gerarPlanilha, gerarPDF
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -390,11 +390,8 @@ function vConsultoriaForm() {
         onblur: e => { if (o.num && obj[k] != null) e.target.value = fmtN(obj[k]); if (o.tel && obj[k]) { obj[k] = RG.formatarTelefone(obj[k]); e.target.value = obj[k]; } if (o.placa && obj[k]) { obj[k] = RG.formatarPlaca(obj[k]); e.target.value = obj[k]; } } }),
     o.dica ? h('div', { class: 'muted small' }, o.dica) : null); };
   // Cliente: só pessoa física (escolher do cadastro ou digitar)
-  const pfs = listaDonos().filter(p => p.tipo !== 'PJ');
   const blocoCliente = h('section', { class: 'card stack' }, h('h3', null, 'Cliente (pessoa física)'),
-    pfs.length ? h('div', { class: 'field' }, h('label', { for: 'cf-cli-cad' }, 'Escolher do cadastro'),
-      h('select', { id: 'cf-cli-cad', onchange: e => { const p = S.proprietarios.get(e.target.value); if (p) { D.clienteId = p._id; D.cliente = { tipo: 'PF', nome: p.nome, telefone: p.telefone || '' }; render(); } } },
-        h('option', { value: '' }, `Pessoas já cadastradas (${pfs.length})`), pfs.map(p => h('option', { value: p._id, selected: p._id === D.clienteId ? 'selected' : null }, rotuloDono(p))))) : null,
+    escolherDono(D.clienteId, p => { D.clienteId = p._id; D.cliente = { tipo: 'PF', nome: p.nome, telefone: p.telefone || '' }; render(); }, 'cf-cli-cad', p => p.tipo !== 'PJ'),
     h('div', { class: 'grid2' }, inp(D.cliente, 'nome', 'Nome do cliente', { ph: 'Ex.: Maria Souza' }), inp(D.cliente, 'telefone', 'Telefone', { tel: true, ph: '27 99999-9999' })));
   const blocoProcura = h('section', { class: 'card stack' }, h('h3', null, 'O que o cliente procura'),
     inp(x, 'procura', 'Descrição', { area: true, ph: 'Ex.: SUV automático, até 2020, de preferência branco, para a família' }),
