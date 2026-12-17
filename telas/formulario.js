@@ -264,14 +264,14 @@ function vForm() {
       D.videoMsg ? h('div', { class: 'notice ' + D.videoMsg.t }, D.videoMsg.m) : null);
   };
   // Resolução do vídeo (para conferir se chegou na qualidade do celular)
-  const resolucaoVideo = f => new Promise(res => {
+  const resolucaoVideo = f => umVideoPorVez(() => new Promise(res => {
     const v = document.createElement('video'), url = URL.createObjectURL(f);
     let feito = false;
     const fim = r => { if (feito) return; feito = true; URL.revokeObjectURL(url); res(r); };
     v.preload = 'metadata'; v.muted = true;
     v.onloadedmetadata = () => fim(v.videoWidth ? `${Math.max(v.videoWidth, v.videoHeight)}×${Math.min(v.videoWidth, v.videoHeight)}` : '');
     v.onerror = () => fim(''); setTimeout(() => fim(''), 5000); v.src = url;
-  });
+  }));
   // Envio em segundo plano: o vídeo entra no carro na hora e sobe sozinho (enviarVideoAoFundo, js/dados.js);
   // dá para continuar preenchendo e salvar o carro antes de terminar.
   function enviarVideos(files) {

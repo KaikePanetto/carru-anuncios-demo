@@ -390,6 +390,14 @@ async function mudarCarroDoVideo(vid, fazPatch, novasFotos = []) {
   try { await atualizar(cid, fazPatch(atual)); return true; } catch { return false; }
 }
 // Começa o envio e devolve o id do vídeo na hora. aoFalhar(id, erro) é chamado se não subir.
+// Fila para trabalhos que abrem um <video> (miniatura, resolução): um de cada vez.
+// Vários vídeos grandes abertos ao mesmo tempo travam o celular.
+let filaVideoEl = Promise.resolve();
+function umVideoPorVez(tarefa) {
+  const p = filaVideoEl.then(() => tarefa());
+  filaVideoEl = p.catch(() => null);
+  return p;
+}
 function enviarVideoAoFundo(arquivo, { aoFalhar } = {}) {
   const tipo = arquivo.type || (/\.mov$/i.test(arquivo.name || '') ? 'video/quicktime' : 'video/mp4');
   const blob = arquivo.type ? arquivo : new Blob([arquivo], { type: tipo });

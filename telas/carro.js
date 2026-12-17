@@ -314,7 +314,7 @@ function blocoDonoCarro(c) {
 const CAPAS_VIDEO = new Map(), CAPAS_PEDIDAS = new Map();
 function quadroDoVideo(id) {
   if (CAPAS_PEDIDAS.has(id)) return CAPAS_PEDIDAS.get(id);
-  const pr = new Promise(ok => {
+  const pr = umVideoPorVez(() => new Promise(ok => {
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
     let feito = false;
@@ -333,7 +333,7 @@ function quadroDoVideo(id) {
     v.addEventListener('error', () => fim(''));
     setTimeout(() => fim(''), 20000);
     v.src = videoUrl(id);
-  });
+  }));
   CAPAS_PEDIDAS.set(id, pr);
   return pr;
 }

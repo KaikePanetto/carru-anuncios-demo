@@ -43,7 +43,7 @@ async function registrarLista(cars) {
 }
 function vLista() {
   const st = S.lista;
-  const right = h('div', { class: 'card stack', style: 'position:sticky;top:80px' });
+  const right = h('div', { class: 'card stack painel-fixo' });   // rola sozinha, sem depender da lista da esquerda
   const left = h('div');
   const refresh = () => {
     left.replaceChildren(seletor(st, refresh));
